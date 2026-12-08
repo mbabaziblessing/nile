@@ -4,6 +4,8 @@
 - Added Nile-file imports with public-name visibility and relative paths.
 - Added module caching, circular-import diagnostics and single-file builds.
 - Added CLI `--version` and `--help` options using the package version.
+- Added standard-library helpers for text, lists, objects, math, time, JSON and files.
+- Added `in` and `not in` membership operators for strings, lists and object keys.
 
 ## 0.5.0
 - Added a real lexer, parser and AST-based code generator.

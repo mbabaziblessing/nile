@@ -34,7 +34,7 @@ if (!['run', 'build'].includes(command) || !file) {
 try {
   const js = compileFile(path.resolve(file));
   if (command === 'run') {
-    new Function(js)();
+    new Function('require', js)(require);
   } else {
     const outFile = path.join(path.dirname(file), path.basename(file, '.nile') + '.js');
     fs.writeFileSync(outFile, js);

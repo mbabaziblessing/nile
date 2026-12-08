@@ -278,11 +278,25 @@ class Parser {
 
   parseComparison() {
     let left = this.parseAdditive();
-    while (this.current() && (
-      this.isOperator('==') || this.isOperator('!=') || this.isOperator('<') ||
-      this.isOperator('>') || this.isOperator('<=') || this.isOperator('>=')
-    )) {
-      const operator = this.advance().value;
+    while (this.current()) {
+      let operator;
+      if (
+        this.isOperator('==') || this.isOperator('!=') || this.isOperator('<') ||
+        this.isOperator('>') || this.isOperator('<=') || this.isOperator('>=')
+      ) {
+        operator = this.advance().value;
+      } else if (this.matchKeyword('in')) {
+        operator = 'in';
+      } else if (
+        this.current().type === 'KEYWORD' && this.current().value === 'not' &&
+        this.peek() && this.peek().type === 'KEYWORD' && this.peek().value === 'in'
+      ) {
+        this.advance();
+        this.advance();
+        operator = 'not in';
+      } else {
+        break;
+      }
       left = { type: 'BinaryExpression', operator, left, right: this.parseAdditive() };
     }
     return left;

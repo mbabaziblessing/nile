@@ -7,7 +7,99 @@ function range(a, b) { if (b === undefined) { b = a; a = 0; } var r = []; for (v
 function str(x) { return String(x); }
 function num(x) { return Number(x); }
 function keys(o) { return Object.keys(o); }
+function values(o) { return Object.values(o); }
 function to_json(x) { return JSON.stringify(x, null, 2); }
+function from_json(text) {
+  try { return JSON.parse(text); }
+  catch (e) { throw new Error('invalid JSON: ' + e.message); }
+}
+function upper(s) { return String(s).toUpperCase(); }
+function lower(s) { return String(s).toLowerCase(); }
+function trim(s) { return String(s).trim(); }
+function split(s, sep) { return String(s).split(String(sep)); }
+function join(list, sep) { return list.join(sep); }
+function replace(s, a, b) { return String(s).replaceAll(String(a), String(b)); }
+function starts_with(s, prefix) { return String(s).startsWith(String(prefix)); }
+function ends_with(s, suffix) { return String(s).endsWith(String(suffix)); }
+function sorted(list) {
+  var copy = list.slice();
+  var numeric = copy.every(function (item) { return typeof item === 'number'; });
+  return copy.sort(numeric
+    ? function (a, b) { return a - b; }
+    : function (a, b) { return String(a).localeCompare(String(b)); });
+}
+function reverse(list) { return list.slice().reverse(); }
+function sum(list) { return list.reduce(function (total, item) { return total + item; }, 0); }
+function min(list) { return list.length ? list.reduce(function (a, b) { return a < b ? a : b; }) : null; }
+function max(list) { return list.length ? list.reduce(function (a, b) { return a > b ? a : b; }) : null; }
+function first(list) { return list.length ? list[0] : null; }
+function last(list) { return list.length ? list[list.length - 1] : null; }
+function unique(list) { return Array.from(new Set(list)); }
+function map(list, fn) { return list.map(function (item) { return fn(item); }); }
+function filter(list, fn) { return list.filter(function (item) { return fn(item); }); }
+function find(list, fn) {
+  for (var i = 0; i < list.length; i++) if (fn(list[i])) return list[i];
+  return null;
+}
+function abs(x) { return Math.abs(x); }
+function round(x) { return Math.round(x); }
+function floor(x) { return Math.floor(x); }
+function ceil(x) { return Math.ceil(x); }
+function sqrt(x) { return Math.sqrt(x); }
+function pow(a, b) { return Math.pow(a, b); }
+function random() { return Math.random(); }
+function random_int(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; }
+var PI = Math.PI;
+function now() { return Date.now(); }
+function today() { return new Date().toISOString().slice(0, 10); }
+async function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+var __nile_fs = typeof require === 'function' ? require('fs') : null;
+function __nile_file_failure(action, filePath, error) {
+  var reason = error && error.code === 'ENOENT' ? 'file or folder does not exist' : (error && error.message ? error.message : String(error));
+  throw new Error('Nile file error: ' + action + ' "' + filePath + '": ' + reason);
+}
+function read_file(filePath) {
+  var p = String(filePath);
+  if (!__nile_fs) return __nile_file_failure('read', p, 'Node.js file access is unavailable');
+  try { return __nile_fs.readFileSync(p, 'utf8'); } catch (e) { return __nile_file_failure('read', p, e); }
+}
+function write_file(filePath, text) {
+  var p = String(filePath);
+  if (!__nile_fs) return __nile_file_failure('write', p, 'Node.js file access is unavailable');
+  try { __nile_fs.writeFileSync(p, String(text), 'utf8'); } catch (e) { return __nile_file_failure('write', p, e); }
+}
+function append_file(filePath, text) {
+  var p = String(filePath);
+  if (!__nile_fs) return __nile_file_failure('append', p, 'Node.js file access is unavailable');
+  try { __nile_fs.appendFileSync(p, String(text), 'utf8'); } catch (e) { return __nile_file_failure('append', p, e); }
+}
+function file_exists(filePath) {
+  if (!__nile_fs) return __nile_file_failure('check', String(filePath), 'Node.js file access is unavailable');
+  return __nile_fs.existsSync(String(filePath));
+}
+function list_files(folder) {
+  var p = String(folder);
+  if (!__nile_fs) return __nile_file_failure('list', p, 'Node.js file access is unavailable');
+  try { return __nile_fs.readdirSync(p); } catch (e) { return __nile_file_failure('list', p, e); }
+}
+function make_folder(folder) {
+  var p = String(folder);
+  if (!__nile_fs) return __nile_file_failure('create folder', p, 'Node.js file access is unavailable');
+  try { __nile_fs.mkdirSync(p, { recursive: true }); } catch (e) { return __nile_file_failure('create folder', p, e); }
+}
+function delete_file(filePath) {
+  var p = String(filePath);
+  if (!__nile_fs) return __nile_file_failure('delete', p, 'Node.js file access is unavailable');
+  try { __nile_fs.unlinkSync(p); } catch (e) { return __nile_file_failure('delete', p, e); }
+}
+function __nile_contains(container, value) {
+  if (typeof container === 'string') return container.includes(String(value));
+  if (Array.isArray(container)) return container.includes(value);
+  if (container !== null && typeof container === 'object') {
+    return Object.prototype.hasOwnProperty.call(container, value);
+  }
+  return false;
+}
 async function __send(url, options) {
   var res = await fetch(url, options);
   var text = await res.text();
@@ -151,6 +243,12 @@ class Generator {
         else if (operator === 'or') operator = '||';
         else if (operator === '==') operator = '===';
         else if (operator === '!=') operator = '!==';
+        if (operator === 'in') {
+          return '__nile_contains(' + this.expression(node.right) + ', ' + this.expression(node.left) + ')';
+        }
+        if (operator === 'not in') {
+          return '!__nile_contains(' + this.expression(node.right) + ', ' + this.expression(node.left) + ')';
+        }
         if (operator === '..') return this.expression(node.left) + '..' + this.expression(node.right);
         return '(' + this.expression(node.left) + ' ' + operator + ' ' + this.expression(node.right) + ')';
       }

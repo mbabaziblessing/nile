@@ -9,7 +9,7 @@ const { compile } = require('../src/compiler');
 function run(source) {
   const lines = [];
   const fakeConsole = { log: (...args) => lines.push(args.join(' ')) };
-  new Function('console', compile(source))(fakeConsole);
+  new Function('console', 'require', compile(source))(fakeConsole, require);
   return lines;
 }
 
@@ -17,7 +17,7 @@ function run(source) {
 async function runAsync(source, fakeFetch) {
   const lines = [];
   const fakeConsole = { log: (...args) => lines.push(args.join(' ')), error: () => {} };
-  await new Function('console', 'fetch', compile(source) + '\nreturn __nile;')(fakeConsole, fakeFetch);
+  await new Function('console', 'fetch', 'require', compile(source) + '\nreturn __nile;')(fakeConsole, fakeFetch, require);
   return lines;
 }
 

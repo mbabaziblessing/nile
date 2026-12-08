@@ -27,7 +27,7 @@ async function runBundle(bundle) {
     log: (...args) => output.push(args.join(' ')),
     error: (...args) => output.push(args.join(' ')),
   };
-  await new Function('console', bundle + '\nreturn __nile;')(fakeConsole);
+  await new Function('console', 'require', bundle + '\nreturn __nile;')(fakeConsole, require);
   return output;
 }
 

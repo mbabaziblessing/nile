@@ -28,6 +28,17 @@ test('operator precedence follows not, and, or, comparison, arithmetic rules', (
   assert.strictEqual(value.right.value, false);
 });
 
+test('in and not in share comparison precedence', () => {
+  const ast = parse('a = "x" in name and 3 not in items or not "id" in user');
+  const value = ast.body[0].value;
+  assert.strictEqual(value.operator, 'or');
+  assert.strictEqual(value.left.operator, 'and');
+  assert.strictEqual(value.left.left.operator, 'in');
+  assert.strictEqual(value.left.right.operator, 'not in');
+  assert.strictEqual(value.right.operator, 'not');
+  assert.strictEqual(value.right.argument.operator, 'in');
+});
+
 test('parses unary minus, modulo, comparisons and ranges', () => {
   const ast = parse('a = -5 + 10 % 3\nb = 1 < 2 and 3 >= 3\nfor i in 1..3:\n    print(i)');
   assert.strictEqual(ast.body[0].value.right.operator, '%');

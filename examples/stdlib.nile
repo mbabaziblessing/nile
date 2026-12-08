@@ -1,0 +1,16 @@
+message = "  Nile language  "
+print(upper(trim(message)), lower("STANDARD LIBRARY"))
+print(replace("one one", "one", "two"))
+
+numbers = [10, 2, 1, 2]
+print(join(sorted(numbers), ","), sum(numbers), max(numbers))
+fn double(n):
+    return n * 2
+print(join(map([1, 2, 3], double), ","))
+
+user = {id: 7, name: "Ann"}
+if "id" in user and 8 not in numbers:
+    print(user.name, join(values(user), ","))
+
+data = from_json('{"ok":true}')
+print(data.ok, PI > 3)

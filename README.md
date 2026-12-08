@@ -23,6 +23,7 @@ After `npm link` you can use the short command: `nile run examples/hello.nile`
 - Compile errors show the line and caret position plus a short tip
 - Import Nile files with `import "./helpers.nile"` or select names with `import {greet} from "./helpers.nile"`
 - Imported modules run once, resolve paths relative to their importer, and bundle into one JavaScript file with `build`
+- Standard library functions cover text, lists, objects, math, time, JSON and files
 
 Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.
 
@@ -39,3 +40,5 @@ import {greet, pi} from "./math_helpers.nile"
 Run or build the entry file with `node src/cli.js run main.nile` or
 `node src/cli.js build main.nile`. A build includes imported Nile modules in the
 generated JavaScript file.
+
+See the [standard library reference](./docs/STDLIB.md) for all built-ins.
