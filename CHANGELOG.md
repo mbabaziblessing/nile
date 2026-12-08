@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
-- Added JavaScript class generation with constructors, methods, async methods, and single inheritance.
-- Added `super(...)` and `super.method(...)`, imported Nile class construction without `new`, and explicit `new` expressions for external classes.
-- Added record types with optional defaults, data-carrying enums, and `match` patterns.
-- Added readable record and enum values plus deep content comparison with `equals(a, b)`.
-- Documented that `==` continues to compare lists, objects, records and enum values by identity.
+## 0.7.0 - 2026-12-09
+- Added classes with constructors, methods, async methods, inheritance, and `super`.
+- Added record types with optional defaults and parsed-but-not-checked type annotations.
+- Added data-carrying enum variants with qualified and bare constructors.
+- Added `match` with variant, literal, wildcard, and binding patterns.
+- Added the `equals(a, b)` built-in for deep content comparison; `==` remains identity-based for lists, objects, records and enum values.
+- Match guards, nested patterns and exhaustiveness checking are not included yet.
 
 ## 0.6.0 - 2026-12-09
 - Added imports between Nile files with public-name visibility and relative paths.

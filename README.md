@@ -31,7 +31,8 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 - Indentation-based syntax with variables, functions, loops and conditionals
 - Lists, objects, string interpolation, and `and`, `or`, `not`, `in`, and `not in`
 - Classes with `init`, methods, inheritance, and `super`
-- Record types with defaults, data-carrying enums, `match`, and deep `equals`
+- Record types with defaults and optional (currently unchecked) type annotations
+- Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
 - Async/await and HTTP helpers
 - Nile-file imports, Node built-ins, and npm package imports
 - Standard library for text, lists, objects, math, time, JSON and files
@@ -55,6 +56,28 @@ class Dog:
 dog = Dog("Rex")
 print(dog.speak())
 ```
+
+```nile
+enum Shape:
+    Circle(radius)
+    Rect(width, height)
+    Empty
+
+fn describe(shape):
+    match shape:
+        Circle(radius):
+            return "circle with radius {radius}"
+        Rect(width, height):
+            return "rectangle {width} by {height}"
+        Empty:
+            return "empty shape"
+
+print(describe(Shape.Circle(2)))
+```
+
+Use `equals(a, b)` to compare lists, objects, records and enum values by
+content; `==` compares those values by identity. Match guards, nested patterns
+and exhaustiveness checking are not included in 0.7.
 
 ## Documentation
 
