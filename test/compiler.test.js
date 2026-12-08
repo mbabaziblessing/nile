@@ -94,3 +94,34 @@ test('async fn can await', async () => {
 test('await inside a normal fn gives a clear error', () => {
   assert.throws(() => compile('fn f():\n    x = await get("http://x")'), /async fn/);
 });
+
+test('double-quoted strings interpolate expressions', () => {
+  assert.deepStrictEqual(run('name = "Nile"\nage = 3\nprint("Hello {name}, you are {age + 1}")'), [
+    'Hello Nile, you are 4',
+  ]);
+});
+
+test('string interpolation supports literal braces', () => {
+  assert.deepStrictEqual(run('print("Use {{name}} for {1 + 2}")'), [
+    'Use {name} for 3',
+  ]);
+});
+
+test('string interpolation supports nested quotes', () => {
+  assert.deepStrictEqual(run('person = {name: "Ann", age: 30}\nprint("Name: {person["name"]}, age: {person["age"]}")'), [
+    'Name: Ann, age: 30',
+  ]);
+});
+
+test('string interpolation escapes template characters', () => {
+  assert.deepStrictEqual(run('print("Cost: ${amount} and `code`")'), [
+    'Cost: ${amount} and `code`',
+  ]);
+});
+
+test('unclosed string interpolation brace gives a line number', () => {
+  assert.throws(
+    () => compile('name = "Nile"\nprint("Hello {name")'),
+    /Line 2: a string interpolation brace is not closed/,
+  );
+});

@@ -1,0 +1,9 @@
+name = "Nile"
+age = 3
+
+print("Hello {name}, you are {age + 1}")
+print("Literal braces: {{name}}")
+print("Template characters: ` and ${name}")
+
+person = {name: "Ann", age: 30}
+print("Name: {person["name"]}, age: {person["age"]}")

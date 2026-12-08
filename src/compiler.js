@@ -62,13 +62,95 @@ function bracketDepth(src) {
   return depth;
 }
 
+function templateText(text) {
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '`') out += '\\`';
+    else if (c === '$' && text[i + 1] === '{') {
+      out += '\\${';
+      i++;
+    } else if (c === '\\' && i + 1 < text.length) {
+      out += c + text[i + 1];
+      i++;
+    } else {
+      out += c;
+    }
+  }
+  return out;
+}
+
+function interpolationEnd(src, start, line) {
+  let depth = 1;
+  let quote = null;
+  for (let i = start; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === '{') {
+      depth++;
+    } else if (c === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  fail(line, 'a string interpolation brace is not closed; add }');
+}
+
+function interpolateString(src, start, line) {
+  let out = '`';
+  let text = '';
+  let i = start + 1;
+
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '\\') {
+      if (i + 1 >= src.length) fail(line, 'a string is missing its closing quote');
+      text += c + src[i + 1];
+      i += 2;
+    } else if (src.startsWith('${', i)) {
+      text += '${';
+      i += 2;
+    } else if (src.startsWith('{{', i)) {
+      text += '{';
+      i += 2;
+    } else if (src.startsWith('}}', i)) {
+      text += '}';
+      i += 2;
+    } else if (c === '{') {
+      const end = interpolationEnd(src, i + 1, line);
+      const expression = src.slice(i + 1, end).trim();
+      if (!expression) fail(line, 'a string interpolation expression cannot be empty');
+      out += templateText(text);
+      out += '${' + expr(expression, line) + '}';
+      text = '';
+      i = end + 1;
+    } else if (c === '"') {
+      out += templateText(text) + '`';
+      return { text: out, end: i + 1 };
+    } else {
+      text += c;
+      i++;
+    }
+  }
+
+  fail(line, 'a string is missing its closing quote');
+}
+
 // Translate one Nile expression into a JavaScript expression.
 function expr(src, line) {
   let out = '';
   let i = 0;
   while (i < src.length) {
     const c = src[i];
-    if (c === '"' || c === "'") {
+    if (c === '"') {
+      const interpolated = interpolateString(src, i, line);
+      out += interpolated.text;
+      i = interpolated.end;
+    } else if (c === "'") {
       let j = i + 1;
       while (j < src.length && src[j] !== c) { if (src[j] === '\\') j++; j++; }
       if (j >= src.length) fail(line, 'a string is missing its closing quote');
