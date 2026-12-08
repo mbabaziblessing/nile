@@ -30,6 +30,7 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 
 - Indentation-based syntax with variables, functions, loops and conditionals
 - Lists, objects, string interpolation, and `and`, `or`, `not`, `in`, and `not in`
+- Classes with `init`, methods, inheritance, and `super`
 - Async/await and HTTP helpers
 - Nile-file imports, Node built-ins, and npm package imports
 - Standard library for text, lists, objects, math, time, JSON and files
@@ -38,6 +39,17 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 
 Nile-file imports are bundled into the build. Node built-ins and npm packages
 remain external; install npm packages next to the generated JavaScript file.
+
+```nile
+class Dog:
+    fn init(self, name):
+        self.name = name
+    fn speak(self):
+        return "{self.name} says woof"
+
+dog = Dog("Rex")
+print(dog.speak())
+```
 
 ## Documentation
 

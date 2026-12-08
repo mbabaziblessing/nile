@@ -214,6 +214,8 @@ function publicNames(ast) {
     for (const statement of statements) {
       if (statement.type === 'FunctionDeclaration' && !statement.name.startsWith('_')) {
         names.add(statement.name);
+      } else if (statement.type === 'ClassDeclaration' && !statement.name.startsWith('_')) {
+        names.add(statement.name);
       } else if (statement.type === 'Assignment') {
         if (statement.name && !statement.name.startsWith('_')) names.add(statement.name);
       } else if (statement.type === 'ForStatement') {
@@ -270,6 +272,7 @@ function compileFile(entryFile, options = {}) {
       ast: null,
       imports: [],
       names: [],
+      classes: [],
     };
     records.set(absolute, record);
     active.push(absolute);
@@ -282,6 +285,9 @@ function compileFile(entryFile, options = {}) {
         throw new Error(`${label}: ${formatCompileError(error, parsed.source)}`);
       }
       record.names = publicNames(record.ast);
+      record.classes = record.ast.body
+        .filter((statement) => statement.type === 'ClassDeclaration')
+        .map((statement) => statement.name);
       for (const imported of parsed.imports) {
         if (imported.kind === 'nile' && !imported.request.endsWith('.nile')) {
           const error = formatDiagnostic(
@@ -335,6 +341,7 @@ function compileFile(entryFile, options = {}) {
   const ordered = Array.from(records.values());
   const moduleSources = ordered.map((record) => {
     const importedNames = new Set();
+    const importedClasses = new Set();
     const importStatements = record.imports.map((item, index) => {
       const binding = `__nile_import_${index}`;
       const lines = item.kind === 'nile'
@@ -342,6 +349,9 @@ function compileFile(entryFile, options = {}) {
         : [`var ${binding} = await __nile_import_external(${JSON.stringify(item.request)}, ${JSON.stringify(packageBase || record.filePath)}, ${JSON.stringify(record.label)});`];
       for (const name of item.names || []) {
         importedNames.add(name.local);
+        if (item.kind === 'nile' && item.dependency.classes.includes(name.imported)) {
+          importedClasses.add(name.local);
+        }
         if (item.kind === 'external' && name.imported === 'default') {
           lines.push(`var ${name.local} = ${binding} != null && Object.prototype.hasOwnProperty.call(${binding}, "default") ? ${binding}.default : ${binding};`);
         } else {
@@ -357,7 +367,7 @@ function compileFile(entryFile, options = {}) {
 
     let body;
     try {
-      body = generate(record.ast, record.source, Array.from(importedNames));
+      body = generate(record.ast, record.source, Array.from(importedNames), Array.from(importedClasses));
     } catch (error) {
       throw new Error(`${record.label}: ${formatCompileError(error, record.source)}`);
     }

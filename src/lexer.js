@@ -3,7 +3,7 @@
 const { diagnostic } = require('./errors');
 
 const KEYWORDS = new Set([
-  'fn', 'async', 'if', 'elif', 'else', 'while', 'for', 'in',
+  'fn', 'async', 'class', 'new', 'if', 'elif', 'else', 'while', 'for', 'in',
   'return', 'break', 'continue', 'and', 'or', 'not',
   'true', 'false', 'none',
 ]);

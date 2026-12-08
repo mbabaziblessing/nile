@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- Added JavaScript class generation with constructors, methods, async methods, and single inheritance.
+- Added `super(...)` and `super.method(...)`, imported Nile class construction without `new`, and explicit `new` expressions for external classes.
+
 ## 0.6.0 - 2026-12-09
 - Added imports between Nile files with public-name visibility and relative paths.
 - Added module caching, circular-import diagnostics and single-file builds.

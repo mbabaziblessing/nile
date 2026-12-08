@@ -115,10 +115,12 @@ async function post(url, body, headers) {
 `;
 
 class Generator {
-  constructor(source, initialNames) {
+  constructor(source, initialNames, initialClasses) {
     this.source = source;
     this.scopes = [new Set(initialNames || [])];
     this.asyncStack = ['top'];
+    this.classNames = new Set(initialClasses || []);
+    this.classContexts = [];
   }
 
   lineOf(text) {
@@ -130,10 +132,13 @@ class Generator {
   }
 
   isDeclared(name) {
-    return this.scopes.some((scope) => scope.has(name));
+    return this.scopes[this.scopes.length - 1].has(name);
   }
 
   generate(ast) {
+    for (const statement of ast.body) {
+      if (statement.type === 'ClassDeclaration') this.classNames.add(statement.name);
+    }
     const body = this.generateStatements(ast.body, 0);
     return body.map((line) => '  ' + line).join('\n');
   }
@@ -173,6 +178,8 @@ class Generator {
           pad + '}',
         ];
       }
+      case 'ClassDeclaration':
+        return this.generateClass(node, pad, indent);
       case 'IfStatement': {
         const out = [pad + 'if (' + this.expression(node.test) + ') {'];
         out.push(...this.generateStatements(node.consequent, indent + 1));
@@ -221,6 +228,40 @@ class Generator {
     }
   }
 
+  generateClass(node, pad, indent) {
+    this.classNames.add(node.name);
+    this.scopes[this.scopes.length - 1].add(node.name);
+    const parent = node.parent ? ' extends ' + node.parent : '';
+    const out = [pad + 'class ' + node.name + parent + ' {'];
+    for (const method of node.methods) {
+      const params = method.params.slice(1);
+      this.scopes.push(new Set(params));
+      this.asyncStack.push(method.async ? 'asyncfn' : 'fn');
+      this.classContexts.push({ name: node.name, parent: node.parent, method: method.name });
+      const body = this.generateStatements(method.body, indent + 2);
+      this.classContexts.pop();
+      this.asyncStack.pop();
+      this.scopes.pop();
+      const methodName = method.name === 'init' ? 'constructor' : method.name;
+      out.push('  '.repeat(indent + 1) + (method.async ? 'async ' : '') + methodName + '(' + params.join(', ') + ') {');
+      out.push(...body);
+      out.push('  '.repeat(indent + 1) + '}');
+    }
+    out.push(pad + '}');
+    return out;
+  }
+
+  codegenError(node, message, tip) {
+    const token = node && node.token;
+    throw diagnostic(
+      token && token.line || 1,
+      token && token.column || 1,
+      message,
+      this.source,
+      tip,
+    );
+  }
+
   expression(node) {
     if (!node) return '';
     switch (node.type) {
@@ -233,7 +274,13 @@ class Generator {
         if (node.name === 'true') return 'true';
         if (node.name === 'false') return 'false';
         if (node.name === 'none') return 'null';
+        if (node.name === 'self' && this.classContexts.length) return 'this';
         return node.name;
+      case 'SuperExpression':
+        if (!this.classContexts.length || !this.classContexts[this.classContexts.length - 1].parent) {
+          this.codegenError(node, 'super can only be used inside a subclass method', 'use super only inside a method of a subclass');
+        }
+        return 'super';
       case 'UnaryExpression':
         if (node.operator === 'not') return '!(' + this.expression(node.argument) + ')';
         return '-(' + this.expression(node.argument) + ')';
@@ -266,8 +313,24 @@ class Generator {
         }
         return '(await ' + this.expression(node.argument) + ')';
       }
-      case 'CallExpression':
-        return this.expression(node.callee) + '(' + node.arguments.map((arg) => this.expression(arg)).join(', ') + ')';
+      case 'CallExpression': {
+        const args = node.arguments.map((arg) => this.expression(arg)).join(', ');
+        if (node.callee.type === 'SuperExpression') {
+          const context = this.classContexts[this.classContexts.length - 1];
+          if (!context || !context.parent || context.method !== 'init') {
+            this.codegenError(node.callee, 'super(...) can only be used in a subclass init method', 'call super(...) only from the subclass init method');
+          }
+          return 'super(' + args + ')';
+        }
+        const callee = this.expression(node.callee);
+        if (node.callee.type === 'Identifier' && this.classNames.has(node.callee.name)) {
+          return 'new ' + callee + '(' + args + ')';
+        }
+        return callee + '(' + args + ')';
+      }
+      case 'NewExpression':
+        return 'new ' + this.expression(node.callee) + '('
+          + node.arguments.map((arg) => this.expression(arg)).join(', ') + ')';
       case 'MemberExpression': {
         const object = this.expression(node.object);
         if (node.computed) return object + '[' + this.expression(node.property) + ']';
@@ -306,8 +369,8 @@ function templateText(text) {
     .replace(/\${/g, '\\${');
 }
 
-function generate(ast, source = '', initialNames = []) {
-  return new Generator(source, initialNames).generate(ast);
+function generate(ast, source = '', initialNames = [], initialClasses = []) {
+  return new Generator(source, initialNames, initialClasses).generate(ast);
 }
 
 module.exports = { generate, PRELUDE };

@@ -7,6 +7,7 @@ AST node shapes:
   Program: { type: 'Program', body: Statement[] }
   Assignment: { type: 'Assignment', name: string, operator: string, value: Expression }
   FunctionDeclaration: { type: 'FunctionDeclaration', name, params, async, body }
+  ClassDeclaration: { type: 'ClassDeclaration', name, parent: string|null, methods: FunctionDeclaration[] }
   IfStatement: { type: 'IfStatement', test, consequent, elifs: [{test, consequent}], alternate }
   WhileStatement: { type: 'WhileStatement', test, body }
   ForStatement: { type: 'ForStatement', name, iterable, inclusive, body }
@@ -16,6 +17,8 @@ AST node shapes:
   BinaryExpression: { type: 'BinaryExpression', operator, left, right }
   UnaryExpression: { type: 'UnaryExpression', operator, argument }
   AwaitExpression: { type: 'AwaitExpression', argument }
+  NewExpression: { type: 'NewExpression', callee, arguments }
+  SuperExpression: { type: 'SuperExpression', token }
   Literal: { type: 'Literal', value }
   Identifier: { type: 'Identifier', name }
   CallExpression: { type: 'CallExpression', callee, arguments }
@@ -36,6 +39,7 @@ class Parser {
     this.tokens = tokens;
     this.index = 0;
     this.source = source.replace(/\r\n?/g, '\n');
+    this.classStack = [];
   }
 
   current() {
@@ -58,6 +62,12 @@ class Parser {
     if (/expected\s+['"]?:['"]?|: after/i.test(message) && /(if|while|for|elif|else|fn)/i.test(message)) tip = "add ':' at the end of the line";
     if (/indented block/i.test(message)) tip = 'add a 4-space-indented block below this line';
     if (/unclosed|missing/i.test(message)) tip = 'add the missing closing character';
+    if (/class body/i.test(message)) tip = 'add at least one 4-space-indented fn method';
+    if (/first parameter/i.test(message)) tip = "add 'self' as the first method parameter";
+    if (/super.*before|before.*super/i.test(message)) tip = 'call super(...) before using self in the constructor';
+    if (/super can only|super requires/i.test(message)) tip = 'use super only inside a method of a subclass';
+    if (/super\(\).*only/i.test(message)) tip = 'call super(...) only from the subclass init method';
+    if (/init cannot be async/i.test(message)) tip = 'move async setup into a separate async method';
     throw diagnostic(at.line, at.column, message, this.source, tip);
   }
 
@@ -137,6 +147,7 @@ class Parser {
       this.advance();
       return this.parseFunction(true);
     }
+    if (token.type === 'KEYWORD' && token.value === 'class') return this.parseClass();
     if (token.type === 'KEYWORD' && token.value === 'fn') return this.parseFunction(false);
     if (token.type === 'KEYWORD' && token.value === 'if') return this.parseIf();
     if (token.type === 'KEYWORD' && token.value === 'while') return this.parseWhile();
@@ -178,6 +189,99 @@ class Parser {
     }
 
     return { type: 'ExpressionStatement', expression: this.parseExpression() };
+  }
+
+  parseClass() {
+    const classToken = this.advance();
+    const name = this.current();
+    if (!name || name.type !== 'IDENTIFIER') this.error(name, 'expected a class name');
+    this.advance();
+
+    let parent = null;
+    if (this.match('LPAREN')) {
+      const parentToken = this.current();
+      if (!parentToken || parentToken.type !== 'IDENTIFIER') this.error(parentToken, 'expected a parent class name');
+      parent = parentToken.value;
+      this.advance();
+      if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after the parent class name");
+    }
+    if (!this.match('COLON')) this.error(this.current(), "expected ':' after the class header");
+
+    this.skipNewlines();
+    if (!this.match('INDENT')) {
+      this.error(classToken, 'class body must contain at least one method');
+    }
+
+    const methods = [];
+    const context = { name: name.value, parent, method: null };
+    this.classStack.push(context);
+    try {
+      this.skipNewlines();
+      while (this.current() && this.current().type !== 'EOF' && this.current().type !== 'DEDENT') {
+        const methodStart = this.current();
+        let isAsync = false;
+        if (this.matchKeyword('async')) {
+          isAsync = true;
+          if (!this.current() || this.current().type !== 'KEYWORD' || this.current().value !== 'fn') {
+            this.error(this.current(), "expected 'fn' after 'async' in a class");
+          }
+          context.method = this.peek(1) && this.peek(1).value;
+        } else if (this.current().type === 'KEYWORD' && this.current().value === 'fn') {
+          context.method = this.peek(1) && this.peek(1).value;
+        } else {
+          this.error(methodStart, 'class bodies may contain only fn methods');
+        }
+
+        const method = this.parseFunction(isAsync);
+        context.method = null;
+        if (method.params[0] !== 'self') {
+          this.error(methodStart, `method '${method.name}' must have 'self' as its first parameter`);
+        }
+        if (method.name === 'init' && methods.some((existing) => existing.name === 'init')) {
+          this.error(methodStart, 'a class can only have one init method');
+        }
+        if (isAsync && method.name === 'init') {
+          this.error(methodStart, 'init cannot be async because JavaScript constructors must be synchronous');
+        }
+        if (parent && method.name === 'init') this.validateSubclassInit(method, methodStart);
+        methods.push(method);
+        this.skipNewlines();
+      }
+      if (this.current() && this.current().type === 'DEDENT') this.advance();
+    } finally {
+      this.classStack.pop();
+    }
+
+    if (methods.length === 0) this.error(classToken, 'class body must contain at least one method');
+    return { type: 'ClassDeclaration', name: name.value, parent, methods };
+  }
+
+  validateSubclassInit(method, methodToken) {
+    const isSuperCall = (node) => node
+      && node.type === 'ExpressionStatement'
+      && node.expression.type === 'CallExpression'
+      && node.expression.callee.type === 'SuperExpression';
+    const superIndex = method.body.findIndex(isSuperCall);
+    if (superIndex < 0) {
+      this.error(methodToken, "a subclass init method must call super(...) before using self");
+    }
+
+    const findSelf = (node) => {
+      if (!node || typeof node !== 'object') return null;
+      if (node.type === 'Identifier' && node.name === 'self') return node.token;
+      for (const value of Object.values(node)) {
+        const found = Array.isArray(value)
+          ? value.map(findSelf).find(Boolean)
+          : findSelf(value);
+        if (found) return found;
+      }
+      return null;
+    };
+    const selfBeforeSuper = method.body.slice(0, superIndex).map(findSelf).find(Boolean);
+    const selfInSuperArguments = method.body[superIndex].expression.arguments.map(findSelf).find(Boolean);
+    if (selfBeforeSuper || selfInSuperArguments) {
+      this.error(selfBeforeSuper || selfInSuperArguments, "super(...) must be called before any use of self");
+    }
   }
 
   parseFunction(isAsync) {
@@ -325,6 +429,7 @@ class Parser {
   }
 
   parseUnary() {
+    if (this.match('KEYWORD', 'new')) return this.parsePostfixTail(this.parseNew());
     if (this.isOperator('-')) {
       const operator = this.advance().value;
       return { type: 'UnaryExpression', operator, argument: this.parseUnary() };
@@ -335,10 +440,49 @@ class Parser {
     return this.parsePostfix();
   }
 
+  parseNew() {
+    const calleeToken = this.current();
+    let callee = this.parsePrimary();
+    while (true) {
+      if (this.match('DOT')) {
+        const property = this.current();
+        if (!property || property.type !== 'IDENTIFIER') this.error(property, 'expected a property name after .');
+        this.advance();
+        callee = { type: 'MemberExpression', object: callee, property: { type: 'Identifier', name: property.value }, computed: false };
+      } else if (this.match('LBRACKET')) {
+        const property = this.parseExpression();
+        if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after index expression");
+        callee = { type: 'MemberExpression', object: callee, property, computed: true };
+      } else {
+        break;
+      }
+    }
+    if (!this.match('LPAREN')) this.error(calleeToken, "expected '(' and constructor arguments after new");
+    const args = [];
+    if (!this.match('RPAREN')) {
+      while (true) {
+        args.push(this.parseExpression());
+        if (this.match('COMMA')) continue;
+        if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after constructor arguments");
+        break;
+      }
+    }
+    return { type: 'NewExpression', callee, arguments: args };
+  }
+
   parsePostfix() {
-    let expression = this.parsePrimary();
+    return this.parsePostfixTail(this.parsePrimary());
+  }
+
+  parsePostfixTail(expression) {
     while (true) {
       if (this.match('LPAREN')) {
+        if (expression.type === 'SuperExpression') {
+          const context = this.classStack[this.classStack.length - 1];
+          if (!context || context.method !== 'init') {
+            this.error(expression.token, 'super(...) can only be used in a subclass init method');
+          }
+        }
         const args = [];
         if (!this.match('RPAREN')) {
           while (true) {
@@ -384,8 +528,15 @@ class Parser {
       return this.parseInterpolatedString([], token);
     }
     if (token.type === 'IDENTIFIER') {
+      if (token.value === 'super') {
+        const context = this.classStack[this.classStack.length - 1];
+        if (!context) this.error(token, 'super can only be used inside a class method');
+        if (!context.parent) this.error(token, 'super requires a parent class');
+        this.advance();
+        return { type: 'SuperExpression', token };
+      }
       this.advance();
-      return { type: 'Identifier', name: token.value };
+      return { type: 'Identifier', name: token.value, ...(token.value === 'self' ? { token } : {}) };
     }
     if (token.type === 'KEYWORD') {
       if (['true', 'false', 'none'].includes(token.value)) {

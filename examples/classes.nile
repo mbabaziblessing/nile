@@ -1,0 +1,21 @@
+class Dog:
+    fn init(self, name):
+        self.name = name
+        self.tricks = ["sit", "stay"]
+    fn speak(self):
+        return "{self.name} says woof"
+    fn trick(self, index):
+        return self.tricks[index]
+
+class Puppy(Dog):
+    fn init(self, name, age):
+        super(name)
+        self.age = age
+    fn speak(self):
+        return super.speak() + " (squeaky)"
+
+dog = Dog("Rex")
+puppy = Puppy("Pip", 1)
+print(dog.speak())
+print(puppy.speak())
+print(dog.trick(0), puppy.age)
