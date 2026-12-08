@@ -1,0 +1,22 @@
+# lists.nile: lists, objects and built-in functions
+fruits = ["mango", "banana", "papaya"]
+print(len(fruits))
+fruits.push("pineapple")
+print(fruits[3])
+
+for fruit in fruits:
+    print("I like " + fruit)
+
+user = {
+    name: "Ann",
+    age: 30
+}
+print(user.name, user.age)
+user.age = 31
+print(user.age)
+print(len(user))
+
+total = 0
+for n in range(5):
+    total += n
+print("sum of 0 to 4 is", total)

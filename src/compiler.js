@@ -7,6 +7,14 @@ const WORDS = {
   print: 'console.log',
 };
 
+// Small built-in functions available in every Nile program.
+const PRELUDE = `function len(x) { return typeof x === 'object' && x !== null && !Array.isArray(x) ? Object.keys(x).length : x.length; }
+function range(a, b) { if (b === undefined) { b = a; a = 0; } var r = []; for (var i = a; i < b; i++) r.push(i); return r; }
+function str(x) { return String(x); }
+function num(x) { return Number(x); }
+function keys(o) { return Object.keys(o); }
+`;
+
 function fail(line, message) {
   throw new Error(`Line ${line}: ${message}`);
 }
@@ -23,6 +31,22 @@ function stripComment(line) {
     else if (c === '#') return line.slice(0, i);
   }
   return line;
+}
+
+// How many brackets are still open at the end of this text (ignores strings).
+function bracketDepth(src) {
+  let depth = 0;
+  let quote = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+  }
+  return depth;
 }
 
 // Translate one Nile expression into a JavaScript expression.
@@ -64,10 +88,19 @@ function compile(source) {
   const isDeclared = (name) => scopes.some((s) => s.has(name));
   const open = (kind, scope) => { pending = { kind, scope }; };
 
+  // Join lines that sit inside an open ( [ or { into one logical line.
+  const logical = [];
+  let current = null;
   lines.forEach((rawLine, index) => {
-    const n = index + 1;
     const code = stripComment(rawLine).replace(/\s+$/, '');
-    if (!code.trim()) return;
+    if (current) current.code += ' ' + code.trim();
+    else if (code.trim()) current = { n: index + 1, code };
+    else return;
+    if (bracketDepth(current.code) <= 0) { logical.push(current); current = null; }
+  });
+  if (current) fail(current.n, 'a bracket is opened but never closed');
+
+  logical.forEach(({ n, code }) => {
     if (/^\s*\t/.test(code)) fail(n, 'use spaces for indentation, not tabs');
 
     const indent = code.match(/^ */)[0].length;
@@ -141,6 +174,7 @@ function compile(source) {
         out.push(`${p}${name} ${op} ${expr(value, n)};`);
       }
     } else {
+      if (/^(if|while|for|fn|elif|else)\b/.test(head)) fail(n, "expected ':' at the end of the line");
       out.push(`${p}${expr(head, n)};`);
     }
   });
@@ -152,7 +186,7 @@ function compile(source) {
     kinds.pop();
     out.push(pad() + '}');
   }
-  return out.join('\n') + '\n';
+  return PRELUDE + out.join('\n') + '\n';
 }
 
 module.exports = { compile };

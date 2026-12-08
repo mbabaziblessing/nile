@@ -4,5 +4,16 @@ A simple, readable language that compiles to JavaScript.
 
     node src/cli.js run examples/hello.nile
     node src/cli.js build examples/hello.nile   # writes hello.js
+    npm test
 
 After `npm link` you can use the short command: `nile run examples/hello.nile`
+
+## What Nile 0.2 can do
+
+- Variables, `print`, functions (`fn`), `return`
+- `if` / `elif` / `else`, `while`, `for i in 1..3` (includes both ends), `for x in list`
+- Lists `[1, 2, 3]` and objects `{name: "Ann"}`, also across several lines
+- Built-ins: `len()`, `range()`, `str()`, `num()`, `keys()`
+- `and`, `or`, `not`, `true`, `false`, `none`
+
+Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.
