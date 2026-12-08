@@ -1,0 +1,31 @@
+'use strict';
+
+class NileDiagnostic extends Error {
+  constructor(line, column, message, source, tip) {
+    super(formatDiagnostic(line, column, message, source, tip));
+    this.name = 'NileDiagnostic';
+    this.line = line;
+    this.column = column;
+    this.tip = tip;
+  }
+}
+
+function formatDiagnostic(line, column, message, source, tip) {
+  const safeLine = Number.isInteger(line) ? line : 1;
+  const safeColumn = Number.isInteger(column) && column > 0 ? column : 1;
+  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  const sourceLine = lines[safeLine - 1] || '';
+  const shownColumn = Math.min(safeColumn, sourceLine.length + 1);
+  const caret = ' '.repeat(Math.max(0, shownColumn - 1)) + '^';
+
+  let text = `Line ${safeLine}, column ${safeColumn}: ${message}`;
+  if (sourceLine) text += `\n    ${sourceLine}\n    ${caret}`;
+  if (tip) text += `\nTip: ${tip}`;
+  return text;
+}
+
+function diagnostic(line, column, message, source, tip) {
+  return new NileDiagnostic(line, column, message, source, tip);
+}
+
+module.exports = { NileDiagnostic, formatDiagnostic, diagnostic };

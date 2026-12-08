@@ -53,7 +53,7 @@ test('functions and recursion', () => {
 });
 
 test('missing colon gives a clear error', () => {
-  assert.throws(() => compile('if x\n    print(1)'), /Line 1: expected ':'/);
+  assert.throws(() => compile('if x\n    print(1)'), /Line 1, column 5: expected ':' after the if condition/);
 });
 
 test('unclosed bracket gives a clear error', () => {
@@ -123,7 +123,7 @@ test('string interpolation escapes template characters', () => {
 test('unclosed string interpolation brace gives a line number', () => {
   assert.throws(
     () => compile('name = "Nile"\nprint("Hello {name")'),
-    /Line 2: a string interpolation brace is not closed/,
+    /Line 2, column 14: a string interpolation brace is not closed/,
   );
 });
 
@@ -138,4 +138,76 @@ test('non-network examples produce identical output with legacy and new compiler
     new Function('console', compile(source))({ log: (...args) => newLines.push(args.join(' ')) });
     assert.deepStrictEqual(newLines, legacyLines, name + ' output differs');
   }
+});
+
+test('diagnostic: bad indentation has a caret and tip', () => {
+  assert.throws(
+    () => compile('fn f():\n  print(1)'),
+    (error) => /^Line 2, column 3:/m.test(error.message)
+      && /\^/.test(error.message)
+      && /Tip: use exactly 4 spaces/.test(error.message),
+  );
+});
+
+test('diagnostic: unclosed string has a caret and tip', () => {
+  assert.throws(
+    () => compile('name = "Nile'),
+    (error) => /^Line 1, column/.test(error.message)
+      && /\^/.test(error.message)
+      && /Tip: add the matching quote/.test(error.message),
+  );
+});
+
+test('diagnostic: unknown block has a suggestion', () => {
+  assert.throws(
+    () => compile('switch x:\n    print(x)'),
+    (error) => /^Line 1, column/.test(error.message)
+      && /unknown block 'switch'/.test(error.message)
+      && /Tip:/ .test(error.message),
+  );
+});
+
+test('diagnostic: else without if has a suggestion', () => {
+  assert.throws(
+    () => compile('else:\n    print(1)'),
+    (error) => /^Line 1, column/.test(error.message)
+      && /else without a matching if/.test(error.message)
+      && /Tip:/ .test(error.message),
+  );
+});
+
+test('diagnostic: await in normal function has a caret and tip', () => {
+  assert.throws(
+    () => compile('fn f():\n    x = await get("http://x")'),
+    (error) => /^Line 2, column/.test(error.message)
+      && /\^/.test(error.message)
+      && /Tip: move 'await'/.test(error.message),
+  );
+});
+
+test('diagnostic: tab indentation has a caret and tip', () => {
+  assert.throws(
+    () => compile('fn f():\n\tprint(1)'),
+    (error) => /^Line 2, column 1:/m.test(error.message)
+      && /\^/.test(error.message)
+      && /Tip: replace the tab/.test(error.message),
+  );
+});
+
+test('diagnostic: unexpected token has a caret and tip', () => {
+  assert.throws(
+    () => compile('x = )'),
+    (error) => /^Line 1, column/.test(error.message)
+      && /unexpected token '\)'/.test(error.message)
+      && /\^/.test(error.message),
+  );
+});
+
+test('diagnostic: missing indented block has a caret and tip', () => {
+  assert.throws(
+    () => compile('fn f():\nprint(1)'),
+    (error) => /^Line 2, column 1:/m.test(error.message)
+      && /expected an indented block/.test(error.message)
+      && /Tip: add a 4-space-indented block/.test(error.message),
+  );
 });

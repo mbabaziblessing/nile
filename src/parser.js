@@ -1,5 +1,7 @@
 'use strict';
 
+const { diagnostic } = require('./errors');
+
 /*
 AST node shapes:
   Program: { type: 'Program', body: Statement[] }
@@ -52,7 +54,11 @@ class Parser {
 
   error(token, message) {
     const at = token || this.current();
-    throw new Error(`Line ${at.line}, column ${at.column}: ${message}`);
+    let tip = 'check the syntax near this token';
+    if (/expected\s+['"]?:['"]?|: after/i.test(message) && /(if|while|for|elif|else|fn)/i.test(message)) tip = "add ':' at the end of the line";
+    if (/indented block/i.test(message)) tip = 'add a 4-space-indented block below this line';
+    if (/unclosed|missing/i.test(message)) tip = 'add the missing closing character';
+    throw diagnostic(at.line, at.column, message, this.source, tip);
   }
 
   match(type, value) {
@@ -123,6 +129,10 @@ class Parser {
     const token = this.current();
     if (!token) this.error(token, 'expected a statement');
 
+    if (token.type === 'KEYWORD' && (token.value === 'else' || token.value === 'elif')) {
+      this.error(token, `${token.value} without a matching if`);
+    }
+
     if (token.type === 'KEYWORD' && token.value === 'async') {
       this.advance();
       return this.parseFunction(true);
@@ -160,6 +170,11 @@ class Parser {
         }
         return { type: 'ExpressionStatement', expression: target };
       }
+    }
+
+    const sourceLine = (this.source.split('\n')[token.line - 1] || '').trim();
+    if (sourceLine.endsWith(':') && token.type === 'IDENTIFIER') {
+      this.error(token, `unknown block '${token.value}'`);
     }
 
     return { type: 'ExpressionStatement', expression: this.parseExpression() };

@@ -23,6 +23,7 @@ try {
     console.log('Wrote ' + outFile);
   }
 } catch (err) {
-  console.error('Nile error: ' + err.message);
+  const message = err && err.message ? err.message : String(err);
+  console.error('Nile error: ' + message);
   process.exit(1);
 }

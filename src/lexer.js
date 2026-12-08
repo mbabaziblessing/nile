@@ -1,5 +1,7 @@
 'use strict';
 
+const { diagnostic } = require('./errors');
+
 const KEYWORDS = new Set([
   'fn', 'async', 'if', 'elif', 'else', 'while', 'for', 'in',
   'return', 'break', 'continue', 'and', 'or', 'not',
@@ -7,7 +9,12 @@ const KEYWORDS = new Set([
 ]);
 
 function error(line, column, message) {
-  throw new Error(`Line ${line}, column ${column}: ${message}`);
+  let tip = 'check the spelling and punctuation on this line';
+  if (/indentation/i.test(message)) tip = 'use exactly 4 spaces for each indentation level';
+  if (/tabs/i.test(message)) tip = 'replace the tab with 4 spaces';
+  if (/closing quote/i.test(message)) tip = 'add the matching quote at the end of the string';
+  if (/interpolation brace/i.test(message)) tip = 'add } to close the interpolation';
+  throw diagnostic(line, column, message, '', tip);
 }
 
 function isIdentifierStart(c) {

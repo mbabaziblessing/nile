@@ -1,5 +1,7 @@
 'use strict';
 
+const { diagnostic } = require('./errors');
+
 const PRELUDE = `function len(x) { return typeof x === 'object' && x !== null && !Array.isArray(x) ? Object.keys(x).length : x.length; }
 function range(a, b) { if (b === undefined) { b = a; a = 0; } var r = []; for (var i = a; i < b; i++) r.push(i); return r; }
 function str(x) { return String(x); }
@@ -155,7 +157,14 @@ class Generator {
       case 'AwaitExpression': {
         if (this.asyncStack[this.asyncStack.length - 1] === 'fn') {
           const line = this.lineOf('await');
-          throw new Error(`Line ${line}: 'await' can only be used inside an 'async fn' or at the top level of the file`);
+          const column = (this.source.split('\n')[line - 1] || '').indexOf('await') + 1 || 1;
+          throw diagnostic(
+            line,
+            column,
+            "'await' can only be used inside an 'async fn' or at the top level of the file",
+            this.source,
+            "move 'await' into an 'async fn' or remove it",
+          );
         }
         return '(await ' + this.expression(node.argument) + ')';
       }
