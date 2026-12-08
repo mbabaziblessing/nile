@@ -1,12 +1,15 @@
 {
   "name": "nile-lang",
   "version": "0.3.0",
-  "description": "Nile: a simple, readable language that compiles to JavaScript",
-  "bin": {
-    "nile": "src/cli.js"
-  },
+  "description": "Nile: a simple, readable programming language that compiles to JavaScript",
+  "bin": { "nile": "src/cli.js" },
+  "files": ["src", "examples", "README.md", "LICENSE"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=18" },
+  "keywords": ["nile", "programming-language", "language", "compiler", "transpiler", "javascript"],
+  "author": "Mbabazi Blessing",
   "license": "MIT",
-  "scripts": {
-    "test": "node --test"
-  }
+  "repository": { "type": "git", "url": "git+https://github.com/mbabaziblessing/nile.git" },
+  "homepage": "https://github.com/mbabaziblessing/nile#readme",
+  "bugs": { "url": "https://github.com/mbabaziblessing/nile/issues" }
 }
