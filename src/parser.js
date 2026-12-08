@@ -150,6 +150,16 @@ class Parser {
         const value = this.parseExpression();
         return { type: 'Assignment', name: nameToken.value, operator, value };
       }
+      if (next && (next.type === 'DOT' || next.type === 'LBRACKET')) {
+        const target = this.parsePostfix();
+        if (target.type === 'MemberExpression' && this.current() && this.current().type === 'OPERATOR' &&
+            ['=', '+=', '-=', '*=', '/='].includes(this.current().value)) {
+          const operator = this.advance().value;
+          const value = this.parseExpression();
+          return { type: 'Assignment', target, operator, value };
+        }
+        return { type: 'ExpressionStatement', expression: target };
+      }
     }
 
     return { type: 'ExpressionStatement', expression: this.parseExpression() };
