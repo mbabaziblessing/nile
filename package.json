@@ -1,0 +1,7 @@
+{
+  "name": "nile-lang",
+  "version": "0.1.0",
+  "description": "Nile: a simple, readable language that compiles to JavaScript",
+  "bin": { "nile": "src/cli.js" },
+  "license": "MIT"
+}

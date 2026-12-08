@@ -1,0 +1,30 @@
+# hello.nile
+name = "World"
+
+fn greet(person):
+    print("Hello, " + person)
+
+greet(name)
+
+for i in 1..3:
+    print(i)
+
+fn fact(n):
+    if n <= 1:
+        return 1
+    else:
+        return n * fact(n - 1)
+
+print("5! =", fact(5))
+
+count = 0
+while count < 3:
+    count += 1
+print("count is", count)
+
+if name == "World" and count == 3:
+    print("It works!")
+elif name == "x":
+    print("no")
+else:
+    print("nope")
