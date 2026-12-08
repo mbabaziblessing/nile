@@ -8,7 +8,7 @@ Nile cannot run Python and TypeScript code side by side. What it can do is take 
 | Language | What Nile takes from it |
 |---|---|
 | **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
-| **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in. |
+| **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in (implemented in 0.6). |
 | **TypeScript** | Optional type annotations, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Types are removed from the output. |
 | **Rust** | `enum` with data, `match` (pattern matching), `Option` and `Result` for errors instead of surprise exceptions. |
 | **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
@@ -56,6 +56,7 @@ fn parse_age(text: string) -> Result<number, string>:
     return Ok(n)
 
 # JavaScript-style imports of npm packages and Node modules
+import path from "node:path"
 import {readFile} from "node:fs/promises"
 import express from "express"
 
@@ -66,6 +67,9 @@ async fn main():
 test "area of a rectangle":
     assert area(Rect(2, 3)) == 6
 ```
+
+Nile-file imports and imports of Node built-ins and npm packages are
+implemented in 0.6.
 
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`

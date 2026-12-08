@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { compile } = require('../src/compiler');
+const { compile, compileFile } = require('../src/compiler');
 
 // Compile Nile source, run it, and return what it printed.
 function run(source) {
@@ -18,6 +18,13 @@ async function runAsync(source, fakeFetch) {
   const lines = [];
   const fakeConsole = { log: (...args) => lines.push(args.join(' ')), error: () => {} };
   await new Function('console', 'fetch', 'require', compile(source) + '\nreturn __nile;')(fakeConsole, fakeFetch, require);
+  return lines;
+}
+
+async function runFile(filePath) {
+  const lines = [];
+  const fakeConsole = { log: (...args) => lines.push(args.join(' ')), error: (...args) => lines.push(args.join(' ')) };
+  await new Function('console', 'require', compileFile(filePath) + '\nreturn __nile;')(fakeConsole, require);
   return lines;
 }
 
@@ -126,14 +133,13 @@ test('unclosed string interpolation brace gives a line number', () => {
   );
 });
 
-test('non-network examples match saved expected output', () => {
+test('non-network examples match saved expected output', async () => {
   const examplesDir = path.join(__dirname, '../examples');
   const expectedDir = path.join(__dirname, 'expected');
   for (const name of fs.readdirSync(examplesDir)) {
     if (!name.endsWith('.nile') || name === 'web.nile') continue;
-    const source = fs.readFileSync(path.join(examplesDir, name), 'utf8');
     const expected = fs.readFileSync(path.join(expectedDir, name.replace(/\.nile$/, '.out')), 'utf8');
-    const actual = run(source).join('\n') + '\n';
+    const actual = (await runFile(path.join(examplesDir, name))).join('\n') + '\n';
     assert.strictEqual(actual, expected, name + ' output differs');
   }
 });

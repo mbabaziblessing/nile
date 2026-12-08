@@ -1,0 +1,6 @@
+import path from "node:path"
+import {createHash} from "node:crypto"
+
+print(path.basename("/x/y/file.txt"))
+print(path.extname("a/b.txt"))
+print(createHash("sha256").update("nile").digest("hex"))

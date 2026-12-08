@@ -12,6 +12,10 @@ function moduleLabel(filePath, rootDirectory) {
   return relative || path.basename(filePath);
 }
 
+function isNileRequest(request) {
+  return request.startsWith('./') || request.startsWith('../') || request.startsWith('/');
+}
+
 function parseImports(source, label) {
   const lines = source.replace(/\r\n?/g, '\n').split('\n');
   const imports = [];
@@ -32,15 +36,45 @@ function parseImports(source, label) {
 
     let match = trimmed.match(/^import\s+(['"])(.+?)\1\s*$/);
     if (match) {
-      imports.push({ line: lineNumber, request: match[2], names: null });
+      if (!isNileRequest(match[2])) {
+        importError(
+          lineNumber,
+          column,
+          'external imports need a default or named import',
+          'use import name from "package" or import {name} from "package"',
+        );
+      }
+      imports.push({ kind: 'nile', line: lineNumber, request: match[2], names: null });
       cleanedLines[index] = '';
       return;
     }
 
-    match = trimmed.match(/^import\s+\{\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)?\s*\}\s+from\s+(['"])(.+?)\2\s*$/);
+    match = trimmed.match(/^import\s+\{\s*([A-Za-z_]\w*(?:\s+as\s+[A-Za-z_]\w*)?(?:\s*,\s*[A-Za-z_]\w*(?:\s+as\s+[A-Za-z_]\w*)?)*)?\s*\}\s+from\s+(['"])(.+?)\2\s*$/);
     if (match) {
-      const names = match[1] ? match[1].split(',').map((name) => name.trim()) : [];
-      imports.push({ line: lineNumber, request: match[3], names });
+      const names = match[1] ? match[1].split(',').map((entry) => {
+        const parts = entry.trim().match(/^([A-Za-z_]\w*)(?:\s+as\s+([A-Za-z_]\w*))?$/);
+        return { imported: parts[1], local: parts[2] || parts[1] };
+      }) : [];
+      imports.push({
+        kind: isNileRequest(match[3]) ? 'nile' : 'external',
+        form: 'named',
+        line: lineNumber,
+        request: match[3],
+        names,
+      });
+      cleanedLines[index] = '';
+      return;
+    }
+
+    match = trimmed.match(/^import\s+([A-Za-z_]\w*)\s+from\s+(['"])(.+?)\2\s*$/);
+    if (match) {
+      imports.push({
+        kind: isNileRequest(match[3]) ? 'nile' : 'external',
+        form: 'default',
+        line: lineNumber,
+        request: match[3],
+        names: [{ imported: 'default', local: match[1] }],
+      });
       cleanedLines[index] = '';
       return;
     }
@@ -48,13 +82,131 @@ function parseImports(source, label) {
     importError(
       lineNumber,
       column,
-      'invalid import; use import "./file.nile" or import {name} from "./file.nile"',
-      'use one of the supported Nile-file import forms',
+      'invalid import; use a Nile-file path, a default import, or a named import',
+      'use import "./file.nile", import name from "package", or import {name} from "package"',
     );
   });
 
   return { imports, source: cleanedLines.join('\n') };
 }
+
+const EXTERNAL_IMPORT_LOADER = `async function __nile_import_external(specifier, importerPath, importerLabel) {
+  var moduleApi = require('module');
+  var pathApi = require('path');
+  var fsApi = require('fs');
+  var importerRequire = moduleApi.createRequire(importerPath);
+  if (specifier.indexOf('node:') === 0 || moduleApi.builtinModules.indexOf(specifier) >= 0) {
+    try { return importerRequire(specifier); }
+    catch (error) {
+      throw new Error('Nile import error: could not load "' + specifier + '" imported by ' + importerLabel + ': ' + error.message);
+    }
+  }
+
+  function findPackageRoot(packageName) {
+    var directory = pathApi.dirname(importerPath);
+    while (true) {
+      var candidate = pathApi.join(directory, 'node_modules', packageName);
+      if (fsApi.existsSync(candidate)) return candidate;
+      var parent = pathApi.dirname(directory);
+      if (parent === directory) return null;
+      directory = parent;
+    }
+  }
+
+  function selectExport(target, subpath, wildcard) {
+    if (target === null || target === undefined) return null;
+    if (typeof target === 'string') return wildcard === null ? target : target.replace('*', wildcard);
+    if (Array.isArray(target)) {
+      for (var i = 0; i < target.length; i++) {
+        var selected = selectExport(target[i], subpath, wildcard);
+        if (selected) return selected;
+      }
+      return null;
+    }
+    if (typeof target !== 'object') return null;
+    var keys = Object.keys(target);
+    var hasSubpaths = keys.some(function (key) { return key.charAt(0) === '.'; });
+    if (hasSubpaths) {
+      if (Object.prototype.hasOwnProperty.call(target, subpath)) return selectExport(target[subpath], subpath, null);
+      for (var j = 0; j < keys.length; j++) {
+        var star = keys[j].indexOf('*');
+        if (star < 0) continue;
+        var prefix = keys[j].slice(0, star);
+        var suffix = keys[j].slice(star + 1);
+        if (subpath.startsWith(prefix) && subpath.endsWith(suffix)) {
+          var value = subpath.slice(prefix.length, subpath.length - suffix.length);
+          return selectExport(target[keys[j]], subpath, value);
+        }
+      }
+      return null;
+    }
+    var conditions = ['import', 'node', 'default'];
+    for (var k = 0; k < conditions.length; k++) {
+      if (Object.prototype.hasOwnProperty.call(target, conditions[k])) {
+        var result = selectExport(target[conditions[k]], subpath, wildcard);
+        if (result) return result;
+      }
+    }
+    return null;
+  }
+
+  function resolveImportOnlyPackage(request) {
+    var parts = request.split('/');
+    var packageName = request.charAt(0) === '@' ? parts.slice(0, 2).join('/') : parts[0];
+    var packageRoot = findPackageRoot(packageName);
+    if (!packageRoot) return { packageName: packageName, found: false, resolved: null };
+    var manifest = {};
+    try { manifest = JSON.parse(fsApi.readFileSync(pathApi.join(packageRoot, 'package.json'), 'utf8')); } catch (error) {}
+    var subpath = request.slice(packageName.length);
+    subpath = subpath ? '.' + subpath : '.';
+    var target;
+    if (Object.prototype.hasOwnProperty.call(manifest, 'exports')) {
+      target = selectExport(manifest.exports, subpath, null);
+    } else {
+      target = subpath === '.' ? (manifest.module || manifest.main || './index.js') : subpath.slice(1);
+    }
+    if (!target || target.charAt(0) !== '.') {
+      return { packageName: packageName, found: true, resolved: null };
+    }
+    var resolved = pathApi.resolve(packageRoot, target);
+    if (fsApi.existsSync(resolved) && fsApi.statSync(resolved).isFile()) {
+      return { packageName: packageName, found: true, resolved: resolved };
+    }
+    return { packageName: packageName, found: true, resolved: null };
+  }
+
+  var resolved;
+  try {
+    resolved = importerRequire.resolve(specifier);
+  } catch (error) {
+    if (error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')) {
+      var fallback = resolveImportOnlyPackage(specifier);
+      if (fallback.resolved) {
+        resolved = fallback.resolved;
+      } else if (!fallback.found) {
+        throw new Error("Nile package '" + fallback.packageName + "' is not installed (imported by " + importerLabel + ").\\nTip: run npm install " + fallback.packageName + " in your project folder.");
+      } else {
+        throw new Error('Nile import error: package "' + fallback.packageName + '" does not export "' + specifier.slice(fallback.packageName.length) + '" (imported by ' + importerLabel + ')');
+      }
+    } else {
+      throw new Error('Nile import error: could not resolve "' + specifier + '" imported by ' + importerLabel + ': ' + error.message);
+    }
+  }
+
+  try {
+    return importerRequire(resolved);
+  } catch (error) {
+    if (error && (error.code === 'ERR_REQUIRE_ESM' || error.code === 'ERR_REQUIRE_ASYNC_MODULE')) {
+      try {
+        return await import(require('url').pathToFileURL(resolved).href);
+      } catch (importError) {
+        throw new Error('Nile import error: could not load "' + specifier + '" imported by ' + importerLabel + ': ' + importError.message);
+      }
+    }
+    throw new Error('Nile import error: could not load "' + specifier + '" imported by ' + importerLabel + ': ' + error.message);
+  }
+}
+`;
 
 function publicNames(ast) {
   const names = new Set();
@@ -80,9 +232,10 @@ function publicNames(ast) {
   return Array.from(names);
 }
 
-function compileFile(entryFile) {
+function compileFile(entryFile, options = {}) {
   const rootFile = path.resolve(entryFile);
   const rootDirectory = path.dirname(rootFile);
+  const packageBase = options.packageBase ? path.resolve(options.packageBase) : null;
   const records = new Map();
   const active = [];
   let nextId = 0;
@@ -130,7 +283,7 @@ function compileFile(entryFile) {
       }
       record.names = publicNames(record.ast);
       for (const imported of parsed.imports) {
-        if (!imported.request.endsWith('.nile')) {
+        if (imported.kind === 'nile' && !imported.request.endsWith('.nile')) {
           const error = formatDiagnostic(
             imported.line,
             1,
@@ -140,6 +293,11 @@ function compileFile(entryFile) {
           );
           throw new Error(`${label}: ${error}`);
         }
+        if (imported.kind === 'external') {
+          record.imports.push({ ...imported });
+          continue;
+        }
+
         const target = path.resolve(path.dirname(absolute), imported.request);
         const dependency = visit(target, {
           request: imported.request,
@@ -147,11 +305,11 @@ function compileFile(entryFile) {
         });
         if (imported.names) {
           for (const name of imported.names) {
-            if (!dependency.names.includes(name)) {
+            if (!dependency.names.includes(name.imported)) {
               const error = formatDiagnostic(
                 imported.line,
                 1,
-                `module '${imported.request}' does not export '${name}'`,
+                `module '${imported.request}' does not export '${name.imported}'`,
                 source,
                 'import a public name declared at the top level of the module',
               );
@@ -159,7 +317,7 @@ function compileFile(entryFile) {
             }
           }
         } else {
-          imported.names = dependency.names.slice();
+          imported.names = dependency.names.map((name) => ({ imported: name, local: name }));
         }
         record.imports.push({ ...imported, dependency });
       }
@@ -179,12 +337,20 @@ function compileFile(entryFile) {
     const importedNames = new Set();
     const importStatements = record.imports.map((item, index) => {
       const binding = `__nile_import_${index}`;
-      const lines = [
-        `var ${binding} = await __nile_load(${JSON.stringify(item.dependency.id)}, __nile_chain);`,
-      ];
-      for (const name of item.names) {
-        importedNames.add(name);
-        lines.push(`var ${name} = ${binding}[${JSON.stringify(name)}];`);
+      const lines = item.kind === 'nile'
+        ? [`var ${binding} = await __nile_load(${JSON.stringify(item.dependency.id)}, __nile_chain);`]
+        : [`var ${binding} = await __nile_import_external(${JSON.stringify(item.request)}, ${JSON.stringify(packageBase || record.filePath)}, ${JSON.stringify(record.label)});`];
+      for (const name of item.names || []) {
+        importedNames.add(name.local);
+        if (item.kind === 'external' && name.imported === 'default') {
+          lines.push(`var ${name.local} = ${binding} != null && Object.prototype.hasOwnProperty.call(${binding}, "default") ? ${binding}.default : ${binding};`);
+        } else {
+          if (item.kind === 'external') {
+            const missingExport = `Nile import error: named export '${name.imported}' was not found in '${item.request}' (imported by ${record.label})`;
+            lines.push(`if (!Object.prototype.hasOwnProperty.call(${binding}, ${JSON.stringify(name.imported)})) throw new Error(${JSON.stringify(missingExport)});`);
+          }
+          lines.push(`var ${name.local} = ${binding}[${JSON.stringify(name.imported)}];`);
+        }
       }
       return lines.join('\n');
     });
@@ -212,6 +378,7 @@ function compileFile(entryFile) {
   });
 
   return PRELUDE
+    + EXTERNAL_IMPORT_LOADER
     + 'var __nile_modules = {\n' + moduleSources.map((source) => '  ' + source.replace(/\n/g, '\n  ')).join(',\n') + '\n};\n'
     + 'var __nile_module_cache = Object.create(null);\n'
     + 'function __nile_load(id, chain) {\n'

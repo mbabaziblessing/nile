@@ -6,6 +6,7 @@
 - Added CLI `--version` and `--help` options using the package version.
 - Added standard-library helpers for text, lists, objects, math, time, JSON and files.
 - Added `in` and `not in` membership operators for strings, lists and object keys.
+- Added Node built-in and npm package imports, including named import aliases and ESM package loading.
 
 ## 0.5.0
 - Added a real lexer, parser and AST-based code generator.

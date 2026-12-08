@@ -32,11 +32,12 @@ if (!['run', 'build'].includes(command) || !file) {
 }
 
 try {
-  const js = compileFile(path.resolve(file));
+  const outFile = path.join(path.dirname(file), path.basename(file, '.nile') + '.js');
+  const options = command === 'build' ? { packageBase: path.resolve(outFile) } : {};
+  const js = compileFile(path.resolve(file), options);
   if (command === 'run') {
     new Function('require', js)(require);
   } else {
-    const outFile = path.join(path.dirname(file), path.basename(file, '.nile') + '.js');
     fs.writeFileSync(outFile, js);
     console.log('Wrote ' + outFile);
   }

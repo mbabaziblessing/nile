@@ -8,7 +8,7 @@ A simple, readable language that compiles to JavaScript.
 
 After `npm link` you can use the short command: `nile run examples/hello.nile`
 
-## What Nile 0.5 can do
+## What Nile can do
 
 - Variables, `print`, functions (`fn`), `return`
 - `if` / `elif` / `else`, `while`, `for i in 1..3` (includes both ends), `for x in list`
@@ -23,6 +23,7 @@ After `npm link` you can use the short command: `nile run examples/hello.nile`
 - Compile errors show the line and caret position plus a short tip
 - Import Nile files with `import "./helpers.nile"` or select names with `import {greet} from "./helpers.nile"`
 - Imported modules run once, resolve paths relative to their importer, and bundle into one JavaScript file with `build`
+- Import Node built-ins and npm packages with default or named imports, including `as` aliases
 - Standard library functions cover text, lists, objects, math, time, JSON and files
 
 Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.
@@ -42,3 +43,16 @@ Run or build the entry file with `node src/cli.js run main.nile` or
 generated JavaScript file.
 
 See the [standard library reference](./docs/STDLIB.md) for all built-ins.
+
+### Node and npm imports
+
+```nile
+import path from "node:path"
+import {createHash as hash} from "node:crypto"
+import express from "express"
+```
+
+Install npm packages with `npm install <package>` in your project folder. When
+you build a Nile program, Nile-file imports are bundled, but Node and npm
+imports remain external. Install those packages next to the generated
+JavaScript file so Node can resolve them when the bundle runs.
