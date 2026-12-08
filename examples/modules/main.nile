@@ -1,0 +1,4 @@
+import {greet, pi} from "./helpers.nile"
+
+print(greet("Nile"))
+print(pi)

@@ -2,19 +2,37 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { compile } = require('./compiler');
+const { compileFile } = require('./compiler');
+const { version } = require('../package.json');
 
-const [command, file] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const [command, file] = args;
 
 function usage() {
-  console.log('Nile 0.1.0\n\nUsage:\n  nile run <file.nile>     run a Nile program\n  nile build <file.nile>   compile to JavaScript (writes <file>.js)');
+  console.log(`Nile ${version}
+
+Usage:
+  nile --version           show the Nile version
+  nile --help              show this help
+  nile run <file.nile>     run a Nile program
+  nile build <file.nile>   compile to JavaScript (writes <file>.js)`);
+}
+
+if (command === '--version' || command === '-v') {
+  console.log(`Nile ${version}`);
+  process.exit(0);
+}
+if (command === '--help' || command === '-h') {
+  usage();
+  process.exit(0);
+}
+if (!['run', 'build'].includes(command) || !file) {
+  usage();
   process.exit(command ? 1 : 0);
 }
 
-if (!['run', 'build'].includes(command) || !file) usage();
-
 try {
-  const js = compile(fs.readFileSync(file, 'utf8'));
+  const js = compileFile(path.resolve(file));
   if (command === 'run') {
     new Function(js)();
   } else {

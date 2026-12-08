@@ -23,9 +23,9 @@ async function post(url, body, headers) {
 `;
 
 class Generator {
-  constructor(source) {
+  constructor(source, initialNames) {
     this.source = source;
-    this.scopes = [new Set()];
+    this.scopes = [new Set(initialNames || [])];
     this.asyncStack = ['top'];
   }
 
@@ -208,8 +208,8 @@ function templateText(text) {
     .replace(/\${/g, '\\${');
 }
 
-function generate(ast, source = '') {
-  return new Generator(source).generate(ast);
+function generate(ast, source = '', initialNames = []) {
+  return new Generator(source, initialNames).generate(ast);
 }
 
 module.exports = { generate, PRELUDE };

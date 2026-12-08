@@ -105,4 +105,8 @@ function compile(source) {
   }
 }
 
-module.exports = { compile };
+function compileFile(filePath) {
+  return require('./modules').compileFile(filePath);
+}
+
+module.exports = { compile, compileFile, formatCompileError };

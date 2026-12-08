@@ -1,0 +1,6 @@
+pi = 3.14
+
+fn greet(name):
+    return "Hello {name}"
+
+_secret = "private"

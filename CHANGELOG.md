@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- Added Nile-file imports with public-name visibility and relative paths.
+- Added module caching, circular-import diagnostics and single-file builds.
+- Added CLI `--version` and `--help` options using the package version.
+
 ## 0.5.0
 - Added a real lexer, parser and AST-based code generator.
 - Added line, column, source-line, caret and tip diagnostics.

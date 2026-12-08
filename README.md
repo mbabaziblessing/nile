@@ -21,5 +21,21 @@ After `npm link` you can use the short command: `nile run examples/hello.nile`
 - Use `{{` and `}}` for literal braces inside an interpolated string
 - Nile 0.5 uses a lexer, parser and code generator for clearer syntax handling
 - Compile errors show the line and caret position plus a short tip
+- Import Nile files with `import "./helpers.nile"` or select names with `import {greet} from "./helpers.nile"`
+- Imported modules run once, resolve paths relative to their importer, and bundle into one JavaScript file with `build`
 
 Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.
+
+### Modules
+
+Nile-file imports run the imported module and expose its public top-level functions
+and variables. Names beginning with `_` are private.
+
+```nile
+import "./helpers.nile"
+import {greet, pi} from "./math_helpers.nile"
+```
+
+Run or build the entry file with `node src/cli.js run main.nile` or
+`node src/cli.js build main.nile`. A build includes imported Nile modules in the
+generated JavaScript file.
