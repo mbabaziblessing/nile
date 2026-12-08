@@ -33,6 +33,7 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 - Classes with `init`, methods, inheritance, and `super`
 - Record types with defaults and optional (currently unchecked) type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
+- Optional type annotations and square-bracket generic syntax (parsed, not checked yet)
 - Async/await and HTTP helpers
 - Nile-file imports, Node built-ins, and npm package imports
 - Standard library for text, lists, objects, math, time, JSON and files
@@ -82,6 +83,7 @@ and exhaustiveness checking are not included in 0.7.
 ## Documentation
 
 - [Standard library](https://github.com/mbabaziblessing/nile/blob/main/docs/STDLIB.md)
+- [Type syntax](https://github.com/mbabaziblessing/nile/blob/main/docs/TYPES.md)
 - [Language design](https://github.com/mbabaziblessing/nile/blob/main/docs/DESIGN.md)
 - [Roadmap](https://github.com/mbabaziblessing/nile/blob/main/docs/ROADMAP.md)
 - [Changelog](https://github.com/mbabaziblessing/nile/blob/main/CHANGELOG.md)

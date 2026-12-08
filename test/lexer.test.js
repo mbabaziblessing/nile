@@ -141,3 +141,11 @@ test('handles CRLF and range operators', () => {
     ['1', '3'],
   );
 });
+
+test('tokenizes function arrows, union pipes and optional markers as operators', () => {
+  const tokens = lex('fn f(a: number, b: string) -> bool | none?');
+  assert.ok(tokens.some((token) => token.type === 'OPERATOR' && token.value === '->'));
+  assert.ok(tokens.some((token) => token.type === 'COMMA' && token.value === ','));
+  assert.ok(tokens.some((token) => token.type === 'OPERATOR' && token.value === '|'));
+  assert.ok(tokens.some((token) => token.type === 'OPERATOR' && token.value === '?'));
+});

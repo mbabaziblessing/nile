@@ -116,7 +116,7 @@ function lex(source) {
         i += 2;
         continue;
       }
-      if ('+-*/%=<>!'.includes(c)) {
+      if ('+-*/%=<>!|?'.includes(c)) {
         emit('OPERATOR', c, line, column);
         i++;
         continue;
@@ -285,7 +285,7 @@ function lex(source) {
         i += 2;
         continue;
       }
-      if ('+-*/%=<>!'.includes(c)) {
+      if ('+-*/%=<>!|?'.includes(c)) {
         emit('OPERATOR', c, lineNumber, column);
         i++;
         continue;

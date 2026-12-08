@@ -55,7 +55,7 @@ test('parses contextual type, enum and match statements without reserving their 
       + 'type = "type"\nenum = "enum"\nmatch = "match"',
   );
   assert.strictEqual(ast.body[0].type, 'TypeDeclaration');
-  assert.strictEqual(ast.body[0].fields[0].annotation, 'string');
+  assert.strictEqual(ast.body[0].fields[0].annotation.name, 'string');
   assert.strictEqual(ast.body[1].type, 'EnumDeclaration');
   assert.strictEqual(ast.body[2].type, 'MatchStatement');
   assert.strictEqual(ast.body[2].cases[0].pattern.type, 'VariantPattern');

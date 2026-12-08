@@ -9,7 +9,7 @@ Nile cannot run Python and TypeScript code side by side. What it can do is take 
 |---|---|
 | **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
 | **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in (implemented in 0.6). Classes with methods and single inheritance (implemented in 0.7). |
-| **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Record annotations are parsed but ignored until type checking is implemented. |
+| **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Type syntax is parsed and erased, but not checked yet. |
 | **Rust** | `enum` with data and `match` (pattern matching), plus `Option` and `Result` for errors instead of surprise exceptions. |
 | **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
 
@@ -78,6 +78,12 @@ and `match` with literal, variant, wildcard and binding patterns are implemented
 in 0.7. Type annotations are parsed but not checked. Match guards, nested
 patterns and exhaustiveness checking are not implemented.
 
+In 0.8 step A, function, variable, record-field and enum-field annotations,
+type aliases, and type expressions are parsed into the AST and erased from
+generated JavaScript. Type checking is the next step. Generic arguments and
+generic function parameters use square brackets: `list[number]` and
+`fn first[T](items: list[T]) -> T:`.
+
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`
 - Source maps, so errors point at `.nile` lines even in the JavaScript output
@@ -88,6 +94,5 @@ patterns and exhaustiveness checking are not implemented.
 
 ## Open questions (decide before 1.0)
 - Mutable by default (like Python) or immutable by default with `mut` (like Rust)?
-- Exact generic syntax: `Result<number, string>` or `Result[number, string]`?
 - Should `nile check` be strict by default?
 - Package naming and a standard-library layout.

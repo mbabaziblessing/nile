@@ -71,6 +71,19 @@ test('TextMate grammar includes every standard-library function', () => {
   }
 });
 
+test('TextMate grammar highlights built-in types after annotations and return arrows', () => {
+  const grammar = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'syntaxes/nile.tmLanguage.json'), 'utf8'));
+  const typePattern = grammar.patterns.find((pattern) => pattern.name === 'storage.type.builtin.nile');
+  assert.ok(typePattern, 'missing built-in type grammar rule');
+  const typeRegex = new RegExp(typePattern.match);
+  for (const name of ['number', 'string', 'bool', 'none', 'any']) {
+    assert.match(`: ${name}`, typeRegex, `missing annotation highlight for ${name}`);
+    assert.match(`-> ${name}`, typeRegex, `missing return-type highlight for ${name}`);
+  }
+  assert.match('[number', typeRegex);
+  assert.match('| string', typeRegex);
+});
+
 test('main npm package does not include editors', () => {
   const manifest = require('../package.json');
   assert.ok(!manifest.files.includes('editors'));

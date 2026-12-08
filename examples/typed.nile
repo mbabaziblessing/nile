@@ -1,0 +1,16 @@
+type UserId = number | string
+
+type User:
+    id: UserId
+    name: string
+    age: number = 18
+
+fn first[T](items: list[T]) -> T:
+    return items[0]
+
+fn greet(user: User) -> string:
+    return "Hello {user.name}"
+
+count: number = 0
+users: list[User] = [User(1, "Ann"), User("u-2", "Nile", 21)]
+print(greet(first(users)), first(users).age, count)

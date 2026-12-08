@@ -5,16 +5,24 @@ const { diagnostic } = require('./errors');
 /*
 AST node shapes:
   Program: { type: 'Program', body: Statement[] }
-  Assignment: { type: 'Assignment', name: string, operator: string, value: Expression }
-  FunctionDeclaration: { type: 'FunctionDeclaration', name, params, async, body }
+  Assignment: { type: 'Assignment', name: string, operator: string, value: Expression, annotation?: TypeExpression }
+  FunctionDeclaration: { type: 'FunctionDeclaration', name, params, paramTypes, paramTokens, returnType, typeParameters, async, body }
   ClassDeclaration: { type: 'ClassDeclaration', name, parent: string|null, methods: FunctionDeclaration[] }
-  TypeDeclaration: { type: 'TypeDeclaration', name, fields: [{name, annotation, defaultValue, hasDefault, token}], token }
-  EnumDeclaration: { type: 'EnumDeclaration', name, variants: [{name, fields: [{name, annotation, hasDefault, token}], token}], token }
+  TypeDeclaration: { type: 'TypeDeclaration', name, fields: [{name, annotation: TypeExpression|null, defaultValue, hasDefault, token}], token }
+  TypeAliasDeclaration: { type: 'TypeAliasDeclaration', name, value: TypeExpression, token }
+  EnumDeclaration: { type: 'EnumDeclaration', name, variants: [{name, fields: [{name, annotation: TypeExpression|null, hasDefault, token}], token}], token }
   MatchStatement: { type: 'MatchStatement', discriminant, cases: [{pattern, body, token}], token }
   WildcardPattern: { type: 'WildcardPattern', token }
   BindingPattern: { type: 'BindingPattern', name, token }
   LiteralPattern: { type: 'LiteralPattern', value, token }
   VariantPattern: { type: 'VariantPattern', enumName, variantName, fields, bindings, token }
+  TypeExpression nodes:
+    NamedType: { type: 'NamedType', name, token }
+    GenericType: { type: 'GenericType', base: NamedType, arguments: TypeExpression[], token }
+    UnionType: { type: 'UnionType', members: TypeExpression[], token }
+    ObjectType: { type: 'ObjectType', properties: [{name, type, token}], token }
+    FunctionType: { type: 'FunctionType', parameters: TypeExpression[], returnType, token }
+    GroupType: { type: 'GroupType', inner, token }
   IfStatement: { type: 'IfStatement', test, consequent, elifs: [{test, consequent}], alternate }
   WhileStatement: { type: 'WhileStatement', test, body }
   ForStatement: { type: 'ForStatement', name, iterable, inclusive, body }
@@ -93,6 +101,10 @@ class Parser {
     if (/variant .* fields but the pattern gives/i.test(message)) tip = 'bind exactly one name for each variant field';
     if (/duplicate variant|duplicate type or enum name/i.test(message)) tip = 'use a unique name for each declaration';
     if (/duplicate field/i.test(message)) tip = 'give each field a unique name';
+    if (/expected a type|type expression/i.test(message)) tip = 'add a type name such as number, string or a declared type';
+    if (/expected '\]'|close generic/i.test(message)) tip = "add a closing ']' to finish the type";
+    if (/annotated variable/i.test(message)) tip = "add '= value' after the variable type";
+    if (/self parameter must not have/i.test(message)) tip = "leave 'self' unannotated";
     throw diagnostic(at.line, at.column, message, this.source, tip);
   }
 
@@ -189,6 +201,10 @@ class Parser {
 
     if (token.type === 'IDENTIFIER') {
       if (token.value === 'type' && this.peek() && this.peek().type === 'IDENTIFIER'
+          && this.peek(2) && this.peek(2).type === 'OPERATOR' && this.peek(2).value === '=') {
+        return this.parseTypeAlias();
+      }
+      if (token.value === 'type' && this.peek() && this.peek().type === 'IDENTIFIER'
           && this.peek(2) && this.peek(2).type === 'COLON') {
         return this.parseTypeDeclaration();
       }
@@ -199,6 +215,21 @@ class Parser {
       if (token.value === 'match' && this.isMatchHeader()) return this.parseMatch();
       const nameToken = token;
       const next = this.peek();
+      if (next && next.type === 'COLON') {
+        this.advance();
+        this.advance();
+        const annotation = this.parseTypeExpression();
+        if (!this.isOperator('=')) this.error(this.current(), "expected '=' and a value after the annotated variable type");
+        this.advance();
+        return {
+          type: 'Assignment',
+          name: nameToken.value,
+          operator: '=',
+          value: this.parseExpression(),
+          annotation,
+          token: nameToken,
+        };
+      }
       if (next && next.type === 'OPERATOR' && ['=', '+=', '-=', '*=', '/='].includes(next.value)) {
         this.advance();
         const operator = this.advance().value;
@@ -237,32 +268,101 @@ class Parser {
     return false;
   }
 
-  parseTypeAnnotation() {
-    const first = this.current();
-    if (!first || !['IDENTIFIER', 'KEYWORD'].includes(first.type)) {
-      this.error(first, 'expected a type name after the annotation colon');
-    }
+  parseTypeAlias() {
+    const declarationToken = this.advance();
+    const nameToken = this.advance();
     this.advance();
-    let annotation = first.value;
-    while (this.match('DOT')) {
-      const part = this.current();
-      if (!part || part.type !== 'IDENTIFIER') this.error(part, 'expected a type name after .');
-      annotation += '.' + part.value;
+    const value = this.parseTypeExpression();
+    if (!['NEWLINE', 'DEDENT', 'EOF'].includes(this.current().type)) {
+      this.error(this.current(), 'unexpected token after the type alias');
+    }
+    return { type: 'TypeAliasDeclaration', name: nameToken.value, value, token: declarationToken };
+  }
+
+  parseTypeExpression() {
+    const first = this.parsePostfixType();
+    const members = first.type === 'UnionType' ? first.members.slice() : [first];
+    let unionToken = first.token;
+    while (this.isOperator('|')) {
+      unionToken = this.advance();
+      const member = this.parsePostfixType();
+      if (member.type === 'UnionType') members.push(...member.members);
+      else members.push(member);
+    }
+    return members.length === 1 ? members[0] : { type: 'UnionType', members, token: unionToken };
+  }
+
+  parsePostfixType() {
+    let type = this.parsePrimaryType();
+    while (this.isOperator('?')) {
+      const token = this.advance();
+      const members = type.type === 'UnionType' ? type.members.slice() : [type];
+      members.push({ type: 'NamedType', name: 'none', token });
+      type = { type: 'UnionType', members, token };
+    }
+    return type;
+  }
+
+  parsePrimaryType() {
+    const token = this.current();
+    if (!token) this.error(token, 'expected a type expression');
+    if (token.type === 'IDENTIFIER' || (token.type === 'KEYWORD' && token.value === 'none')) {
       this.advance();
-    }
-    if (this.match('LBRACKET')) {
-      let depth = 1;
-      annotation += '[';
-      while (depth && this.current() && this.current().type !== 'EOF') {
-        const part = this.advance();
-        if (part.type === 'LBRACKET') depth++;
-        if (part.type === 'RBRACKET') depth--;
-        if (depth) annotation += part.value;
+      const base = { type: 'NamedType', name: token.value, token };
+      if (!this.match('LBRACKET')) return base;
+      const argumentsList = [];
+      if (this.current() && this.current().type === 'RBRACKET') {
+        this.error(this.current(), 'a generic type needs at least one type argument');
       }
-      if (depth) this.error(this.current(), "expected ']' after the type annotation");
-      annotation += ']';
+      while (true) {
+        argumentsList.push(this.parseTypeExpression());
+        if (this.match('COMMA')) continue;
+        if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' to close generic type arguments");
+        break;
+      }
+      return { type: 'GenericType', base, arguments: argumentsList, token };
     }
-    return annotation;
+    if (token.type === 'KEYWORD' && token.value === 'fn') {
+      this.advance();
+      if (!this.match('LPAREN')) this.error(this.current(), "expected '(' after 'fn' in a function type");
+      const parameters = [];
+      if (!this.match('RPAREN')) {
+        while (true) {
+          parameters.push(this.parseTypeExpression());
+          if (this.match('COMMA')) continue;
+          if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after function type parameters");
+          break;
+        }
+      }
+      if (!this.match('OPERATOR', '->')) this.error(this.current(), "expected '->' and a return type in a function type");
+      const returnType = this.parseTypeExpression();
+      return { type: 'FunctionType', parameters, returnType, token };
+    }
+    if (this.match('LBRACE')) {
+      const properties = [];
+      if (!this.match('RBRACE')) {
+        while (true) {
+          const property = this.current();
+          if (!property || property.type !== 'IDENTIFIER') this.error(property, 'expected an object type field name');
+          this.advance();
+          if (!this.match('COLON')) this.error(this.current(), "expected ':' after an object type field name");
+          properties.push({ name: property.value, type: this.parseTypeExpression(), token: property });
+          if (this.match('COMMA')) {
+            if (this.match('RBRACE')) break;
+            continue;
+          }
+          if (!this.match('RBRACE')) this.error(this.current(), "expected '}' after object type fields");
+          break;
+        }
+      }
+      return { type: 'ObjectType', properties, token };
+    }
+    if (this.match('LPAREN')) {
+      const inner = this.parseTypeExpression();
+      if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after the grouped type");
+      return { type: 'GroupType', inner, token };
+    }
+    this.error(token, 'expected a type expression');
   }
 
   parseTypeField(allowDefault) {
@@ -272,7 +372,7 @@ class Parser {
     let annotation = null;
     let defaultValue = null;
     let hasDefault = false;
-    if (this.match('COLON')) annotation = this.parseTypeAnnotation();
+    if (this.match('COLON')) annotation = this.parseTypeExpression();
     if (allowDefault && this.isOperator('=')) {
       this.advance();
       defaultValue = this.parseExpression();
@@ -503,6 +603,9 @@ class Parser {
         if (method.params[0] !== 'self') {
           this.error(methodStart, `method '${method.name}' must have 'self' as its first parameter`);
         }
+        if (method.paramTypes[0] !== null) {
+          this.error(method.paramTokens[0], "a class method's self parameter must not have a type annotation");
+        }
         if (method.name === 'init' && methods.some((existing) => existing.name === 'init')) {
           this.error(methodStart, 'a class can only have one init method');
         }
@@ -555,21 +658,52 @@ class Parser {
     const name = this.current();
     if (!name || name.type !== 'IDENTIFIER') this.error(name, 'expected a function name');
     this.advance();
+    const typeParameters = [];
+    if (this.match('LBRACKET')) {
+      if (this.match('RBRACKET')) this.error(name, 'a generic function needs at least one type parameter');
+      while (true) {
+        const parameter = this.current();
+        if (!parameter || parameter.type !== 'IDENTIFIER') this.error(parameter, 'expected a generic type parameter name');
+        if (typeParameters.some((existing) => existing.name === parameter.value)) {
+          this.error(parameter, `duplicate generic type parameter '${parameter.value}'`);
+        }
+        typeParameters.push({ name: parameter.value, token: parameter });
+        this.advance();
+        if (this.match('COMMA')) continue;
+        if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after generic type parameters");
+        break;
+      }
+    }
     if (!this.match('LPAREN')) this.error(this.current(), "expected '(' after the function name");
     const params = [];
+    const paramTypes = [];
+    const paramTokens = [];
     if (!this.match('RPAREN')) {
       while (true) {
         const param = this.current();
         if (!param || param.type !== 'IDENTIFIER') this.error(param, 'expected a parameter name');
         params.push(param.value);
+        paramTokens.push(param);
         this.advance();
+        paramTypes.push(this.match('COLON') ? this.parseTypeExpression() : null);
         if (this.match('COMMA')) continue;
         if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after function parameters");
         break;
       }
     }
+    const returnType = this.match('OPERATOR', '->') ? this.parseTypeExpression() : null;
     if (!this.match('COLON')) this.error(this.current(), "expected ':' after the function header");
-    return { type: 'FunctionDeclaration', name: name.value, params, async: isAsync, body: this.parseBlock() };
+    return {
+      type: 'FunctionDeclaration',
+      name: name.value,
+      params,
+      paramTypes,
+      paramTokens,
+      returnType,
+      typeParameters,
+      async: isAsync,
+      body: this.parseBlock(),
+    };
   }
 
   parseIf() {

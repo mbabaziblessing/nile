@@ -55,6 +55,10 @@
       }
     },
     {
+      "name": "storage.type.builtin.nile",
+      "match": "(?<=:|\\||\\[|,|\\(|>)\\s*(?:number|string|bool|none|any)\\b"
+    },
+    {
       "name": "string.quoted.double.nile",
       "begin": "\"",
       "end": "\"",

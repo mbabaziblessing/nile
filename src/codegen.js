@@ -276,6 +276,8 @@ class Generator {
         return this.generateClass(node, pad, indent);
       case 'TypeDeclaration':
         return this.generateType(node, pad);
+      case 'TypeAliasDeclaration':
+        return [];
       case 'EnumDeclaration':
         return this.generateEnum(node, pad);
       case 'MatchStatement':
