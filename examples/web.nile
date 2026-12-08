@@ -1,0 +1,15 @@
+# web.nile: make a web request to the GitHub API
+response = await get("https://api.github.com/repos/mbabaziblessing/nile")
+
+if response.ok:
+    print("repo:", response.data.full_name)
+    print("language:", response.data.language)
+    print("stars:", response.data.stargazers_count)
+else:
+    print("Request failed with status", response.status)
+
+async fn repo_description(owner, name):
+    r = await get("https://api.github.com/repos/" + owner + "/" + name)
+    return r.data.description
+
+print("description:", await repo_description("mbabaziblessing", "nile"))

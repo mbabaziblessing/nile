@@ -1,5 +1,5 @@
 'use strict';
-// Nile compiler v0.1: turns Nile source into JavaScript.
+// Nile compiler v0.3: turns Nile source into JavaScript.
 
 const WORDS = {
   and: '&&', or: '||', not: '!',
@@ -7,12 +7,25 @@ const WORDS = {
   print: 'console.log',
 };
 
-// Small built-in functions available in every Nile program.
+// Built-in functions available in every Nile program.
 const PRELUDE = `function len(x) { return typeof x === 'object' && x !== null && !Array.isArray(x) ? Object.keys(x).length : x.length; }
 function range(a, b) { if (b === undefined) { b = a; a = 0; } var r = []; for (var i = a; i < b; i++) r.push(i); return r; }
 function str(x) { return String(x); }
 function num(x) { return Number(x); }
 function keys(o) { return Object.keys(o); }
+function to_json(x) { return JSON.stringify(x, null, 2); }
+async function __send(url, options) {
+  var res = await fetch(url, options);
+  var text = await res.text();
+  var data = text;
+  try { data = JSON.parse(text); } catch (e) {}
+  return { status: res.status, ok: res.ok, data: data };
+}
+async function get(url, headers) { return __send(url, { headers: headers || {} }); }
+async function post(url, body, headers) {
+  var h = Object.assign({ 'Content-Type': 'application/json' }, headers || {});
+  return __send(url, { method: 'POST', headers: h, body: typeof body === 'string' ? body : JSON.stringify(body) });
+}
 `;
 
 function fail(line, message) {
@@ -87,6 +100,12 @@ function compile(source) {
   const pad = () => '  '.repeat(indents.length - 1);
   const isDeclared = (name) => scopes.some((s) => s.has(name));
   const open = (kind, scope) => { pending = { kind, scope }; };
+  const enclosingFn = () => {
+    for (let i = kinds.length - 1; i >= 0; i--) {
+      if (kinds[i] === 'fn' || kinds[i] === 'asyncfn') return kinds[i];
+    }
+    return 'top';
+  };
 
   // Join lines that sit inside an open ( [ or { into one logical line.
   const logical = [];
@@ -131,6 +150,11 @@ function compile(source) {
     const head = opens ? text.slice(0, -1).trim() : text;
     let m;
 
+    const noStrings = head.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""');
+    if (/(^|[^\w.])await\b/.test(noStrings) && enclosingFn() === 'fn') {
+      fail(n, "'await' can only be used inside an 'async fn' or at the top level of the file");
+    }
+
     if (isElse) {
       if (!joinElse || closedKind !== 'if') fail(n, 'else/elif without a matching if');
       if (!opens) fail(n, "expected ':' at the end of the line");
@@ -139,11 +163,12 @@ function compile(source) {
       else fail(n, `I don't understand: ${text}`);
       open('if', null);
     } else if (opens) {
-      if ((m = head.match(/^fn\s+([A-Za-z_]\w*)\s*\((.*)\)$/))) {
-        const params = m[2].split(',').map((s) => s.trim()).filter(Boolean);
-        scopes[scopes.length - 1].add(m[1]);
-        out.push(`${p}function ${m[1]}(${params.join(', ')}) {`);
-        open('fn', new Set(params));
+      if ((m = head.match(/^(async\s+)?fn\s+([A-Za-z_]\w*)\s*\((.*)\)$/))) {
+        const isAsync = Boolean(m[1]);
+        const params = m[3].split(',').map((s) => s.trim()).filter(Boolean);
+        scopes[scopes.length - 1].add(m[2]);
+        out.push(`${p}${isAsync ? 'async ' : ''}function ${m[2]}(${params.join(', ')}) {`);
+        open(isAsync ? 'asyncfn' : 'fn', new Set(params));
       } else if ((m = head.match(/^if\s+(.+)$/))) {
         out.push(`${p}if (${expr(m[1], n)}) {`);
         open('if', null);
@@ -186,7 +211,16 @@ function compile(source) {
     kinds.pop();
     out.push(pad() + '}');
   }
-  return PRELUDE + out.join('\n') + '\n';
+
+  // The whole program runs inside an async function so `await` works at the top level.
+  const body = out.map((l) => '  ' + l).join('\n');
+  return PRELUDE
+    + 'async function __main() {\n' + body + '\n}\n'
+    + 'var __nile = __main().catch(function (e) {\n'
+    + "  var why = e && e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : '';\n"
+    + "  console.error('Nile error: ' + (e && e.message ? e.message : e) + why);\n"
+    + '  process.exitCode = 1;\n'
+    + '});\n';
 }
 
 module.exports = { compile };

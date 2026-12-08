@@ -1,6 +1,6 @@
 {
   "name": "nile-lang",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Nile: a simple, readable language that compiles to JavaScript",
   "bin": {
     "nile": "src/cli.js"

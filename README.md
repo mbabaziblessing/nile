@@ -8,12 +8,14 @@ A simple, readable language that compiles to JavaScript.
 
 After `npm link` you can use the short command: `nile run examples/hello.nile`
 
-## What Nile 0.2 can do
+## What Nile 0.3 can do
 
 - Variables, `print`, functions (`fn`), `return`
 - `if` / `elif` / `else`, `while`, `for i in 1..3` (includes both ends), `for x in list`
 - Lists `[1, 2, 3]` and objects `{name: "Ann"}`, also across several lines
 - Built-ins: `len()`, `range()`, `str()`, `num()`, `keys()`
 - `and`, `or`, `not`, `true`, `false`, `none`
+- Web requests: `r = await get(url)` and `await post(url, data)`; the reply has `status`, `ok` and `data`
+- `async fn` for your own functions that use `await`
 
 Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.

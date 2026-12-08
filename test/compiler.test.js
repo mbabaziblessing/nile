@@ -13,6 +13,16 @@ function run(source) {
   return lines;
 }
 
+// Same, for programs that use await. fakeFetch replaces the real network.
+async function runAsync(source, fakeFetch) {
+  const lines = [];
+  const fakeConsole = { log: (...args) => lines.push(args.join(' ')), error: () => {} };
+  await new Function('console', 'fetch', compile(source) + '\nreturn __nile;')(fakeConsole, fakeFetch);
+  return lines;
+}
+
+const reply = (status, body) => async () => ({ status, ok: status < 400, text: async () => body });
+
 test('hello example runs', () => {
   const src = fs.readFileSync(path.join(__dirname, '../examples/hello.nile'), 'utf8');
   const out = run(src);
@@ -47,4 +57,40 @@ test('missing colon gives a clear error', () => {
 
 test('unclosed bracket gives a clear error', () => {
   assert.throws(() => compile('xs = [1, 2'), /never closed/);
+});
+
+test('get() returns status and parsed JSON', async () => {
+  const out = await runAsync(
+    'r = await get("http://x/api")\nprint(r.status, r.ok, r.data.name)',
+    reply(200, '{"name":"nile"}'),
+  );
+  assert.deepStrictEqual(out, ['200 true nile']);
+});
+
+test('get() returns plain text when the reply is not JSON', async () => {
+  const out = await runAsync('r = await get("http://x")\nprint(r.data)', reply(200, 'hello'));
+  assert.deepStrictEqual(out, ['hello']);
+});
+
+test('post() sends a JSON body', async () => {
+  let sent = null;
+  const fakeFetch = async (url, options) => {
+    sent = options;
+    return { status: 201, ok: true, text: async () => '{}' };
+  };
+  await runAsync('r = await post("http://x", {name: "Ann"})\nprint(r.status)', fakeFetch);
+  assert.strictEqual(sent.method, 'POST');
+  assert.strictEqual(sent.body, '{"name":"Ann"}');
+});
+
+test('async fn can await', async () => {
+  const out = await runAsync(
+    'async fn title():\n    r = await get("http://x")\n    return r.data.t\nprint(await title())',
+    reply(200, '{"t":"Nile"}'),
+  );
+  assert.deepStrictEqual(out, ['Nile']);
+});
+
+test('await inside a normal fn gives a clear error', () => {
+  assert.throws(() => compile('fn f():\n    x = await get("http://x")'), /async fn/);
 });
