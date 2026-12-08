@@ -8,7 +8,7 @@ A simple, readable language that compiles to JavaScript.
 
 After `npm link` you can use the short command: `nile run examples/hello.nile`
 
-## What Nile 0.3 can do
+## What Nile 0.5 can do
 
 - Variables, `print`, functions (`fn`), `return`
 - `if` / `elif` / `else`, `while`, `for i in 1..3` (includes both ends), `for x in list`
@@ -19,5 +19,7 @@ After `npm link` you can use the short command: `nile run examples/hello.nile`
 - `async fn` for your own functions that use `await`
 - Double-quoted strings support interpolation: `print("Hello {name}, you are {age + 1}")`
 - Use `{{` and `}}` for literal braces inside an interpolated string
+- Nile 0.5 uses a lexer, parser and code generator for clearer syntax handling
+- Compile errors show the line and caret position plus a short tip
 
 Note: `range(5)` gives 0 to 4 (like Python), while `1..3` gives 1, 2, 3.

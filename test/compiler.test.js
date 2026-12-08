@@ -4,7 +4,6 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { compile } = require('../src/compiler');
-const { compile: compileLegacy } = require('../src/legacy-compiler');
 
 // Compile Nile source, run it, and return what it printed.
 function run(source) {
@@ -127,16 +126,15 @@ test('unclosed string interpolation brace gives a line number', () => {
   );
 });
 
-test('non-network examples produce identical output with legacy and new compilers', () => {
+test('non-network examples match saved expected output', () => {
   const examplesDir = path.join(__dirname, '../examples');
+  const expectedDir = path.join(__dirname, 'expected');
   for (const name of fs.readdirSync(examplesDir)) {
     if (!name.endsWith('.nile') || name === 'web.nile') continue;
     const source = fs.readFileSync(path.join(examplesDir, name), 'utf8');
-    const legacyLines = [];
-    const newLines = [];
-    new Function('console', compileLegacy(source))({ log: (...args) => legacyLines.push(args.join(' ')) });
-    new Function('console', compile(source))({ log: (...args) => newLines.push(args.join(' ')) });
-    assert.deepStrictEqual(newLines, legacyLines, name + ' output differs');
+    const expected = fs.readFileSync(path.join(expectedDir, name.replace(/\.nile$/, '.out')), 'utf8');
+    const actual = run(source).join('\n') + '\n';
+    assert.strictEqual(actual, expected, name + ' output differs');
   }
 });
 
