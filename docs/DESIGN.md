@@ -1,0 +1,82 @@
+# Nile language design (draft 1)
+
+Nile is a readable, safe, practical language that compiles to JavaScript. It takes the best ideas from five languages and runs on the biggest ecosystem there is (Node.js, browsers and npm).
+
+## What "combining five languages" means
+Nile cannot run Python and TypeScript code side by side. What it can do is take the best *ideas* of each language into one consistent language, and compile to JavaScript so the same program runs in browsers, on servers and in command-line tools, and can use any npm package.
+
+| Language | What Nile takes from it |
+|---|---|
+| **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
+| **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in. |
+| **TypeScript** | Optional type annotations, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Types are removed from the output. |
+| **Rust** | `enum` with data, `match` (pattern matching), `Option` and `Result` for errors instead of surprise exceptions. |
+| **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
+
+## Principles
+1. **Readable first.** If two designs work, pick the one a beginner can read.
+2. **Types are optional.** You can write quick scripts with no types, then add types as a project grows.
+3. **No surprises.** One obvious way to do common things. Errors are values you handle (`Result`), not hidden jumps.
+4. **JavaScript is the foundation.** Everything compiles to plain modern JavaScript, so there is nothing new to install to run it.
+5. **Stable.** After version 1.0, programs that worked keep working (semantic versioning).
+
+## Draft syntax (illustrative: to be refined with tests before it is final)
+
+```
+# Python-style basics, with interpolation
+name = "Ann"
+print("Hello {name}")
+squares = [n * n for n in range(5)]
+
+# TypeScript-style optional types
+type User:
+    name: string
+    age: number
+
+fn greet(user: User) -> string:
+    return "Hello {user.name}"
+
+# Rust-style enums and pattern matching
+enum Shape:
+    Circle(radius: number)
+    Rect(w: number, h: number)
+
+fn area(s: Shape) -> number:
+    match s:
+        Circle(r):
+            return 3.14159 * r * r
+        Rect(w, h):
+            return w * h
+
+# Rust-style errors as values
+fn parse_age(text: string) -> Result<number, string>:
+    n = num(text)
+    if n is NaN:
+        return Err("not a number: {text}")
+    return Ok(n)
+
+# JavaScript-style imports of npm packages and Node modules
+import {readFile} from "node:fs/promises"
+import express from "express"
+
+# Go-style concurrency and tests
+async fn main():
+    spawn fetch_all(urls)
+
+test "area of a rectangle":
+    assert area(Rect(2, 3)) == 6
+```
+
+## Tooling (what makes a language usable by many people)
+- `nile run`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`
+- Source maps, so errors point at `.nile` lines even in the JavaScript output
+- VS Code extension: syntax highlighting first, then a language server (errors, autocomplete, go-to-definition)
+- A standard library: strings, lists, objects, math, time, files, JSON, HTTP
+- Packages through npm (Nile packages are npm packages)
+- A documentation website and an online playground
+
+## Open questions (decide before 1.0)
+- Mutable by default (like Python) or immutable by default with `mut` (like Rust)?
+- Exact generic syntax: `Result<number, string>` or `Result[number, string]`?
+- Should `nile check` be strict by default?
+- Package naming and a standard-library layout.

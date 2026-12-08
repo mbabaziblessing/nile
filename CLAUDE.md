@@ -17,7 +17,10 @@ Nile is a small programming language that compiles to JavaScript. It is meant to
 5. `PRELUDE` holds built-in functions written in JavaScript: `len`, `range`, `str`, `num`, `keys`, `to_json`, `get`, `post`.
 6. The whole program is wrapped in `async function __main()` so top-level `await` works.
 
-The compiler is currently a line-based transpiler, not a full lexer and parser. Replacing it with a real lexer, parser and AST is a planned milestone. Do not start that unless asked.
+The compiler is currently a line-based transpiler, not a full lexer and parser. Replacing it with a real lexer, parser and AST is milestone 0.5 in `docs/ROADMAP.md`, and every bigger feature depends on it.
+
+## Where the language is going
+Nile aims to be a full language for many developers. Read `docs/DESIGN.md` (what Nile takes from Python, TypeScript, JavaScript, Rust and Go) and `docs/ROADMAP.md` (the milestones) before changing syntax. Do not invent new syntax that `docs/DESIGN.md` does not describe. If something is missing from the design, stop and ask first.
 
 ## Nile syntax at a glance
 ```
