@@ -216,6 +216,9 @@ function publicNames(ast) {
         names.add(statement.name);
       } else if (statement.type === 'ClassDeclaration' && !statement.name.startsWith('_')) {
         names.add(statement.name);
+      } else if ((statement.type === 'TypeDeclaration' || statement.type === 'EnumDeclaration')
+          && !statement.name.startsWith('_')) {
+        names.add(statement.name);
       } else if (statement.type === 'Assignment') {
         if (statement.name && !statement.name.startsWith('_')) names.add(statement.name);
       } else if (statement.type === 'ForStatement') {
@@ -273,21 +276,13 @@ function compileFile(entryFile, options = {}) {
       imports: [],
       names: [],
       classes: [],
+      enums: [],
     };
     records.set(absolute, record);
     active.push(absolute);
 
     try {
       const parsed = parseImports(source, label);
-      try {
-        record.ast = parse(parsed.source);
-      } catch (error) {
-        throw new Error(`${label}: ${formatCompileError(error, parsed.source)}`);
-      }
-      record.names = publicNames(record.ast);
-      record.classes = record.ast.body
-        .filter((statement) => statement.type === 'ClassDeclaration')
-        .map((statement) => statement.name);
       for (const imported of parsed.imports) {
         if (imported.kind === 'nile' && !imported.request.endsWith('.nile')) {
           const error = formatDiagnostic(
@@ -327,6 +322,59 @@ function compileFile(entryFile, options = {}) {
         }
         record.imports.push({ ...imported, dependency });
       }
+
+      const importedEnums = [];
+      const importedVariantOwners = new Map();
+      for (const imported of record.imports) {
+        if (imported.kind !== 'nile') continue;
+        for (const name of imported.names || []) {
+          const enumInfo = imported.dependency.enums.find((item) => item.name === name.imported);
+          if (!enumInfo) continue;
+          importedEnums.push({
+            enumName: enumInfo.name,
+            localName: name.local,
+            owner: enumInfo.owner,
+            variants: enumInfo.variants,
+          });
+          for (const variant of enumInfo.variants) {
+            const previous = importedVariantOwners.get(variant.name);
+            if (previous && previous.owner !== enumInfo.owner) {
+              const error = formatDiagnostic(
+                imported.line,
+                1,
+                `variant '${variant.name}' is defined by both enums '${previous.enumName}' and '${enumInfo.name}'`,
+                source,
+                'rename or import only one of the enums that defines this variant',
+              );
+              throw new Error(`${label}: ${error}`);
+            }
+            importedVariantOwners.set(variant.name, {
+              enumName: enumInfo.name,
+              owner: enumInfo.owner,
+            });
+          }
+        }
+      }
+
+      try {
+        record.ast = parse(parsed.source, { enums: importedEnums });
+      } catch (error) {
+        throw new Error(`${label}: ${formatCompileError(error, parsed.source)}`);
+      }
+      record.names = publicNames(record.ast);
+      record.classes = record.ast.body
+        .filter((statement) => statement.type === 'ClassDeclaration')
+        .map((statement) => statement.name);
+      record.enums = record.ast.body
+        .filter((statement) => statement.type === 'EnumDeclaration')
+        .map((statement) => ({
+          name: statement.name,
+          owner: `${label}::${statement.name}`,
+          variants: statement.variants.map((variant) => ({
+            name: variant.name,
+            fields: variant.fields.map((field) => ({ name: field.name })),
+          })),
+        }));
     } catch (error) {
       records.delete(absolute);
       throw error;
@@ -360,6 +408,15 @@ function compileFile(entryFile, options = {}) {
             lines.push(`if (!Object.prototype.hasOwnProperty.call(${binding}, ${JSON.stringify(name.imported)})) throw new Error(${JSON.stringify(missingExport)});`);
           }
           lines.push(`var ${name.local} = ${binding}[${JSON.stringify(name.imported)}];`);
+        }
+        if (item.kind === 'nile') {
+          const enumInfo = item.dependency.enums.find((candidate) => candidate.name === name.imported);
+          if (enumInfo) {
+            for (const variant of enumInfo.variants) {
+              importedNames.add(variant.name);
+              lines.push(`var ${variant.name} = ${name.local}[${JSON.stringify(variant.name)}];`);
+            }
+          }
         }
       }
       return lines.join('\n');

@@ -100,6 +100,87 @@ function __nile_contains(container, value) {
   }
   return false;
 }
+var __nile_meta = Symbol('nile value');
+function __nile_render(value) {
+  var meta = value[__nile_meta];
+  if (!meta) return String(value);
+  if (!meta.fields.length) return meta.kind === 'enum' ? meta.variant : meta.name + '()';
+  var parts = meta.fields.map(function (field) {
+    return field + '=' + String(value[field]);
+  });
+  var label = meta.kind === 'enum' ? meta.variant : meta.name;
+  return label + '(' + parts.join(', ') + ')';
+}
+function __nile_tag(value, meta) {
+  Object.defineProperty(value, __nile_meta, { value: meta });
+  Object.defineProperty(value, Symbol.toPrimitive, {
+    value: function () { return __nile_render(value); }
+  });
+  return value;
+}
+function __nile_make_record(name, fields, values) {
+  var value = {};
+  fields.forEach(function (field, index) {
+    Object.defineProperty(value, field, { value: values[index], writable: true, enumerable: true, configurable: true });
+  });
+  return __nile_tag(value, { kind: 'record', name: name, fields: fields });
+}
+function __nile_make_enum(enumName, variant, fields, values) {
+  var value = {};
+  fields.forEach(function (field, index) {
+    Object.defineProperty(value, field, { value: values[index], writable: true, enumerable: true, configurable: true });
+  });
+  return __nile_tag(value, {
+    kind: 'enum',
+    name: enumName,
+    variant: variant,
+    fields: fields
+  });
+}
+function __nile_is_variant(value, enumName, variant) {
+  if (value === null || typeof value !== 'object') return false;
+  var meta = value[__nile_meta];
+  return !!meta && meta.kind === 'enum' && meta.name === enumName && meta.variant === variant;
+}
+function __nile_enum_constructor(enumName, variant, fields) {
+  return function () {
+    if (arguments.length !== fields.length) {
+      throw new Error('Nile enum error: ' + variant + ' expects ' + fields.length
+        + ' value(s) but got ' + arguments.length);
+    }
+    return __nile_make_enum(enumName, variant, fields, Array.prototype.slice.call(arguments));
+  };
+}
+function __nile_print() {
+  var values = Array.prototype.slice.call(arguments).map(function (value) {
+    return value !== null && typeof value === 'object' && value[__nile_meta] ? String(value) : value;
+  });
+  console.log.apply(console, values);
+}
+function __nile_equal(a, b, pairs) {
+  if (Object.is(a, b)) return true;
+  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  var leftMeta = a[__nile_meta];
+  var rightMeta = b[__nile_meta];
+  if (!!leftMeta !== !!rightMeta) return false;
+  if (leftMeta && (leftMeta.kind !== rightMeta.kind || leftMeta.name !== rightMeta.name
+      || leftMeta.variant !== rightMeta.variant)) return false;
+  for (var i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] === a && pairs[i][1] === b) return true;
+  }
+  pairs.push([a, b]);
+  var leftKeys = Object.keys(a);
+  var rightKeys = Object.keys(b);
+  if (leftKeys.length !== rightKeys.length) return false;
+  for (var j = 0; j < leftKeys.length; j++) {
+    var key = leftKeys[j];
+    if (!Object.prototype.hasOwnProperty.call(b, key)
+        || !__nile_equal(a[key], b[key], pairs)) return false;
+  }
+  return true;
+}
+function equals(a, b) { return __nile_equal(a, b, []); }
 async function __send(url, options) {
   var res = await fetch(url, options);
   var text = await res.text();
@@ -136,6 +217,19 @@ class Generator {
   }
 
   generate(ast) {
+    const collectNames = (value) => {
+      if (!value || typeof value !== 'object') return;
+      if (Array.isArray(value)) {
+        value.forEach(collectNames);
+        return;
+      }
+      if (typeof value.name === 'string') this.usedNames.add(value.name);
+      if (Array.isArray(value.params)) value.params.forEach((name) => this.usedNames.add(name));
+      if (Array.isArray(value.bindings)) value.bindings.forEach((name) => this.usedNames.add(name));
+      Object.values(value).forEach(collectNames);
+    };
+    this.usedNames = new Set(this.scopes[0]);
+    collectNames(ast);
     for (const statement of ast.body) {
       if (statement.type === 'ClassDeclaration') this.classNames.add(statement.name);
     }
@@ -180,6 +274,12 @@ class Generator {
       }
       case 'ClassDeclaration':
         return this.generateClass(node, pad, indent);
+      case 'TypeDeclaration':
+        return this.generateType(node, pad);
+      case 'EnumDeclaration':
+        return this.generateEnum(node, pad);
+      case 'MatchStatement':
+        return this.generateMatch(node, pad, indent);
       case 'IfStatement': {
         const out = [pad + 'if (' + this.expression(node.test) + ') {'];
         out.push(...this.generateStatements(node.consequent, indent + 1));
@@ -228,6 +328,80 @@ class Generator {
     }
   }
 
+  generateType(node, pad) {
+    this.scopes[this.scopes.length - 1].add(node.name);
+    const fields = node.fields.map((field) => field.name);
+    const minimum = node.fields.reduce(
+      (lastRequired, field, index) => field.hasDefault ? lastRequired : index + 1,
+      0,
+    );
+    const names = fields.join(', ');
+    const expectation = minimum === fields.length
+      ? `${fields.length} value${fields.length === 1 ? '' : 's'} (${names})`
+      : `${minimum} to ${fields.length} values (${names})`;
+    const values = node.fields.map((field, index) => field.hasDefault
+      ? `(arguments.length > ${index} ? arguments[${index}] : ${this.expression(field.defaultValue)})`
+      : `arguments[${index}]`);
+    return [
+      pad + 'var ' + node.name + ' = function () {',
+      pad + '  if (arguments.length < ' + minimum + ' || arguments.length > ' + fields.length + ') {',
+      pad + '    throw new Error(' + JSON.stringify(`Nile type error: ${node.name} expects ${expectation} but got `) + ' + arguments.length);',
+      pad + '  }',
+      pad + '  return __nile_make_record(' + JSON.stringify(node.name) + ', '
+        + JSON.stringify(fields) + ', [' + values.join(', ') + ']);',
+      pad + '};',
+    ];
+  }
+
+  generateEnum(node, pad) {
+    this.scopes[this.scopes.length - 1].add(node.name);
+    const out = [pad + 'var ' + node.name + ' = Object.create(null);'];
+    for (const variant of node.variants) {
+      const fields = variant.fields.map((field) => field.name);
+      this.scopes[this.scopes.length - 1].add(variant.name);
+      const value = fields.length
+        ? `__nile_enum_constructor(${JSON.stringify(node.name)}, ${JSON.stringify(variant.name)}, ${JSON.stringify(fields)})`
+        : `__nile_make_enum(${JSON.stringify(node.name)}, ${JSON.stringify(variant.name)}, [], [])`;
+      out.push(pad + node.name + '[' + JSON.stringify(variant.name) + '] = ' + value + ';');
+      out.push(pad + 'var ' + variant.name + ' = ' + node.name + '[' + JSON.stringify(variant.name) + '];');
+    }
+    return out;
+  }
+
+  generateMatch(node, pad, indent) {
+    let temp;
+    do {
+      temp = `__nile_match_${this.matchCounter || 0}`;
+      this.matchCounter = (this.matchCounter || 0) + 1;
+    } while (this.usedNames.has(temp));
+    this.usedNames.add(temp);
+    this.scopes[this.scopes.length - 1].add(temp);
+    const out = [pad + 'var ' + temp + ' = ' + this.expression(node.discriminant) + ';'];
+    for (let index = 0; index < node.cases.length; index++) {
+      const item = node.cases[index];
+      const pattern = item.pattern;
+      const condition = pattern.type === 'WildcardPattern' || pattern.type === 'BindingPattern'
+        ? 'true'
+        : pattern.type === 'LiteralPattern'
+          ? temp + ' === ' + this.expression({ type: 'Literal', value: pattern.value })
+          : `__nile_is_variant(${temp}, ${JSON.stringify(pattern.enumName)}, ${JSON.stringify(pattern.variantName)})`;
+      out.push(pad + (index === 0 ? 'if (' : '} else if (') + condition + ') {');
+      const bindings = pattern.type === 'BindingPattern'
+        ? [[pattern.name, temp]]
+        : pattern.type === 'VariantPattern'
+          ? pattern.bindings.map((name, bindingIndex) => [name, `${temp}[${JSON.stringify(pattern.fields[bindingIndex])}]`])
+          : [];
+      this.scopes.push(new Set(bindings.map(([name]) => name)));
+      for (const [name, value] of bindings) out.push('  '.repeat(indent + 1) + 'let ' + name + ' = ' + value + ';');
+      out.push(...this.generateStatements(item.body, indent + 1));
+      this.scopes.pop();
+    }
+    out.push(pad + '} else {');
+    out.push('  '.repeat(indent + 1) + 'throw new Error("Nile match error: no case matched value " + String(' + temp + '));');
+    out.push(pad + '}');
+    return out;
+  }
+
   generateClass(node, pad, indent) {
     this.classNames.add(node.name);
     this.scopes[this.scopes.length - 1].add(node.name);
@@ -270,7 +444,7 @@ class Generator {
         if (typeof node.value === 'string') return JSON.stringify(node.value);
         return String(node.value);
       case 'Identifier':
-        if (node.name === 'print') return 'console.log';
+        if (node.name === 'print') return '__nile_print';
         if (node.name === 'true') return 'true';
         if (node.name === 'false') return 'false';
         if (node.name === 'none') return 'null';

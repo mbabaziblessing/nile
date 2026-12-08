@@ -1,0 +1,25 @@
+type User:
+    name: string
+    age: number = 18
+
+enum Shape:
+    Circle(radius: number)
+    Rect(w: number, h: number)
+    Empty
+
+fn area(shape):
+    match shape:
+        Circle(radius):
+            return 3 * radius * radius
+        Rect(w, h):
+            return w * h
+        Empty:
+            return 0
+
+user = User("Ann")
+circle = Shape.Circle(2)
+print(user)
+print(circle)
+print("Area: {area(circle)}")
+print("Empty area: {area(Shape.Empty)}")
+print(equals(User("Ann"), user))

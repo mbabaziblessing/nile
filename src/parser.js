@@ -8,6 +8,13 @@ AST node shapes:
   Assignment: { type: 'Assignment', name: string, operator: string, value: Expression }
   FunctionDeclaration: { type: 'FunctionDeclaration', name, params, async, body }
   ClassDeclaration: { type: 'ClassDeclaration', name, parent: string|null, methods: FunctionDeclaration[] }
+  TypeDeclaration: { type: 'TypeDeclaration', name, fields: [{name, annotation, defaultValue, hasDefault, token}], token }
+  EnumDeclaration: { type: 'EnumDeclaration', name, variants: [{name, fields: [{name, annotation, hasDefault, token}], token}], token }
+  MatchStatement: { type: 'MatchStatement', discriminant, cases: [{pattern, body, token}], token }
+  WildcardPattern: { type: 'WildcardPattern', token }
+  BindingPattern: { type: 'BindingPattern', name, token }
+  LiteralPattern: { type: 'LiteralPattern', value, token }
+  VariantPattern: { type: 'VariantPattern', enumName, variantName, fields, bindings, token }
   IfStatement: { type: 'IfStatement', test, consequent, elifs: [{test, consequent}], alternate }
   WhileStatement: { type: 'WhileStatement', test, body }
   ForStatement: { type: 'ForStatement', name, iterable, inclusive, body }
@@ -30,16 +37,30 @@ AST node shapes:
 
 const { lex } = require('./lexer');
 
-function parse(source) {
-  return new Parser(lex(source), source).parse();
+function parse(source, options = {}) {
+  return new Parser(lex(source), source, options).parse();
 }
 
 class Parser {
-  constructor(tokens, source = '') {
+  constructor(tokens, source = '', options = {}) {
     this.tokens = tokens;
     this.index = 0;
     this.source = source.replace(/\r\n?/g, '\n');
     this.classStack = [];
+    this.enums = new Map();
+    this.variantOwners = new Map();
+    this.dataNames = new Set();
+    for (const info of options.enums || []) {
+      const imported = { name: info.enumName, variants: info.variants };
+      this.enums.set(info.localName, imported);
+      for (const variant of info.variants) {
+        this.variantOwners.set(variant.name, {
+          enumName: info.enumName,
+          ownerId: info.owner || info.enumName,
+          variant,
+        });
+      }
+    }
   }
 
   current() {
@@ -68,6 +89,10 @@ class Parser {
     if (/super can only|super requires/i.test(message)) tip = 'use super only inside a method of a subclass';
     if (/super\(\).*only/i.test(message)) tip = 'call super(...) only from the subclass init method';
     if (/init cannot be async/i.test(message)) tip = 'move async setup into a separate async method';
+    if (/unknown variant/i.test(message)) tip = 'use a variant declared in an enum';
+    if (/variant .* fields but the pattern gives/i.test(message)) tip = 'bind exactly one name for each variant field';
+    if (/duplicate variant|duplicate type or enum name/i.test(message)) tip = 'use a unique name for each declaration';
+    if (/duplicate field/i.test(message)) tip = 'give each field a unique name';
     throw diagnostic(at.line, at.column, message, this.source, tip);
   }
 
@@ -163,6 +188,15 @@ class Parser {
     }
 
     if (token.type === 'IDENTIFIER') {
+      if (token.value === 'type' && this.peek() && this.peek().type === 'IDENTIFIER'
+          && this.peek(2) && this.peek(2).type === 'COLON') {
+        return this.parseTypeDeclaration();
+      }
+      if (token.value === 'enum' && this.peek() && this.peek().type === 'IDENTIFIER'
+          && this.peek(2) && this.peek(2).type === 'COLON') {
+        return this.parseEnumDeclaration();
+      }
+      if (token.value === 'match' && this.isMatchHeader()) return this.parseMatch();
       const nameToken = token;
       const next = this.peek();
       if (next && next.type === 'OPERATOR' && ['=', '+=', '-=', '*=', '/='].includes(next.value)) {
@@ -189,6 +223,238 @@ class Parser {
     }
 
     return { type: 'ExpressionStatement', expression: this.parseExpression() };
+  }
+
+  isMatchHeader() {
+    let depth = 0;
+    for (let i = this.index + 1; i < this.tokens.length; i++) {
+      const type = this.tokens[i].type;
+      if (type === 'NEWLINE' || type === 'DEDENT' || type === 'EOF') return false;
+      if (['LPAREN', 'LBRACKET', 'LBRACE'].includes(type)) depth++;
+      else if (['RPAREN', 'RBRACKET', 'RBRACE'].includes(type)) depth--;
+      else if (type === 'COLON' && depth === 0) return true;
+    }
+    return false;
+  }
+
+  parseTypeAnnotation() {
+    const first = this.current();
+    if (!first || !['IDENTIFIER', 'KEYWORD'].includes(first.type)) {
+      this.error(first, 'expected a type name after the annotation colon');
+    }
+    this.advance();
+    let annotation = first.value;
+    while (this.match('DOT')) {
+      const part = this.current();
+      if (!part || part.type !== 'IDENTIFIER') this.error(part, 'expected a type name after .');
+      annotation += '.' + part.value;
+      this.advance();
+    }
+    if (this.match('LBRACKET')) {
+      let depth = 1;
+      annotation += '[';
+      while (depth && this.current() && this.current().type !== 'EOF') {
+        const part = this.advance();
+        if (part.type === 'LBRACKET') depth++;
+        if (part.type === 'RBRACKET') depth--;
+        if (depth) annotation += part.value;
+      }
+      if (depth) this.error(this.current(), "expected ']' after the type annotation");
+      annotation += ']';
+    }
+    return annotation;
+  }
+
+  parseTypeField(allowDefault) {
+    const fieldToken = this.current();
+    if (!fieldToken || fieldToken.type !== 'IDENTIFIER') this.error(fieldToken, 'expected a field name');
+    this.advance();
+    let annotation = null;
+    let defaultValue = null;
+    let hasDefault = false;
+    if (this.match('COLON')) annotation = this.parseTypeAnnotation();
+    if (allowDefault && this.isOperator('=')) {
+      this.advance();
+      defaultValue = this.parseExpression();
+      hasDefault = true;
+    }
+    const afterField = this.current();
+    if (!afterField || !['NEWLINE', 'DEDENT', 'EOF', 'COMMA', 'RPAREN'].includes(afterField.type)) {
+      this.error(afterField, 'unexpected token after the field declaration');
+    }
+    return { name: fieldToken.value, annotation, defaultValue, hasDefault, token: fieldToken };
+  }
+
+  parseTypeDeclaration() {
+    const declarationToken = this.advance();
+    const nameToken = this.advance();
+    if (this.dataNames.has(nameToken.value) || this.enums.has(nameToken.value)) {
+      this.error(nameToken, `duplicate type or enum name '${nameToken.value}'`);
+    }
+    if (!this.match('COLON')) this.error(this.current(), "expected ':' after the type name");
+    this.skipNewlines();
+    if (!this.match('INDENT')) this.error(declarationToken, 'expected an indented type body');
+    const fields = [];
+    while (this.current() && !['EOF', 'DEDENT'].includes(this.current().type)) {
+      const field = this.parseTypeField(true);
+      if (fields.some((existing) => existing.name === field.name)) {
+        this.error(field.token, `duplicate field '${field.name}' in type '${nameToken.value}'`);
+      }
+      fields.push(field);
+      this.skipNewlines();
+    }
+    if (this.current() && this.current().type === 'DEDENT') this.advance();
+    if (!fields.length) this.error(declarationToken, `type '${nameToken.value}' must declare at least one field`);
+    this.dataNames.add(nameToken.value);
+    return { type: 'TypeDeclaration', name: nameToken.value, fields, token: declarationToken };
+  }
+
+  parseEnumDeclaration() {
+    const declarationToken = this.advance();
+    const nameToken = this.advance();
+    if (this.dataNames.has(nameToken.value) || this.enums.has(nameToken.value)) {
+      this.error(nameToken, `duplicate type or enum name '${nameToken.value}'`);
+    }
+    if (!this.match('COLON')) this.error(this.current(), "expected ':' after the enum name");
+    this.skipNewlines();
+    if (!this.match('INDENT')) this.error(declarationToken, 'expected an indented enum body');
+    const variants = [];
+    const enumInfo = { name: nameToken.value, variants };
+    this.enums.set(nameToken.value, enumInfo);
+    const ownerId = `local:${nameToken.value}`;
+    while (this.current() && !['EOF', 'DEDENT'].includes(this.current().type)) {
+      const variantToken = this.current();
+      if (!variantToken || variantToken.type !== 'IDENTIFIER') this.error(variantToken, 'expected an enum variant name');
+      if (!/^[A-Z]/.test(variantToken.value)) this.error(variantToken, 'enum variant names must start with a capital letter');
+      this.advance();
+      const fields = [];
+      if (this.match('LPAREN')) {
+        if (!this.match('RPAREN')) {
+          while (true) {
+            const field = this.parseTypeField(false);
+            if (fields.some((existing) => existing.name === field.name)) {
+              this.error(field.token, `duplicate field '${field.name}' in variant '${variantToken.value}'`);
+            }
+            fields.push(field);
+            if (this.match('COMMA')) continue;
+            if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after variant fields");
+            break;
+          }
+        }
+      }
+      const owner = this.variantOwners.get(variantToken.value);
+      if (owner && owner.ownerId !== ownerId) {
+        this.error(
+          variantToken,
+          `variant '${variantToken.value}' is defined by both enums '${owner.enumName}' and '${nameToken.value}'`,
+        );
+      }
+      if (owner) this.error(variantToken, `duplicate variant '${variantToken.value}' in enum '${nameToken.value}'`);
+      const variant = { name: variantToken.value, fields, token: variantToken };
+      variants.push(variant);
+      this.variantOwners.set(variant.name, { enumName: nameToken.value, ownerId, variant });
+      this.skipNewlines();
+    }
+    if (this.current() && this.current().type === 'DEDENT') this.advance();
+    if (!variants.length) this.error(declarationToken, `enum '${nameToken.value}' must declare at least one variant`);
+    this.dataNames.add(nameToken.value);
+    return { type: 'EnumDeclaration', name: nameToken.value, variants, token: declarationToken };
+  }
+
+  parseMatch() {
+    const matchToken = this.advance();
+    const discriminant = this.parseExpression();
+    if (!this.match('COLON')) this.error(this.current(), "expected ':' after the match value");
+    this.skipNewlines();
+    if (!this.match('INDENT')) this.error(matchToken, 'expected an indented match body');
+    const cases = [];
+    while (this.current() && !['EOF', 'DEDENT'].includes(this.current().type)) {
+      const token = this.current();
+      const pattern = this.parseMatchPattern();
+      if (!this.match('COLON')) this.error(this.current(), "expected ':' after the match pattern");
+      const body = this.parseBlock();
+      if (!body.length) this.error(token, 'a match case needs an indented block');
+      cases.push({ pattern, body, token });
+      this.skipNewlines();
+    }
+    if (this.current() && this.current().type === 'DEDENT') this.advance();
+    if (!cases.length) this.error(matchToken, 'match must contain at least one case');
+    return { type: 'MatchStatement', discriminant, cases, token: matchToken };
+  }
+
+  parseMatchPattern() {
+    const token = this.current();
+    if (!token) this.error(token, 'expected a match pattern');
+    if (token.type === 'NUMBER') {
+      this.advance();
+      return { type: 'LiteralPattern', value: Number(token.value), token };
+    }
+    if (token.type === 'STRING') {
+      this.advance();
+      return { type: 'LiteralPattern', value: token.value, token };
+    }
+    if (token.type === 'KEYWORD' && ['true', 'false', 'none'].includes(token.value)) {
+      this.advance();
+      return {
+        type: 'LiteralPattern',
+        value: token.value === 'true' ? true : token.value === 'false' ? false : null,
+        token,
+      };
+    }
+    if (token.type !== 'IDENTIFIER') this.error(token, 'expected a match pattern');
+    this.advance();
+    if (token.value === '_') return { type: 'WildcardPattern', token };
+    if (/^[a-z]/.test(token.value)) return { type: 'BindingPattern', name: token.value, token };
+
+    let enumName = null;
+    let variantName = token.value;
+    let enumInfo;
+    let patternToken = token;
+    if (this.match('DOT')) {
+      const variantToken = this.current();
+      if (!variantToken || variantToken.type !== 'IDENTIFIER') this.error(variantToken, 'expected an enum variant after .');
+      this.advance();
+      enumInfo = this.enums.get(token.value);
+      if (!enumInfo) this.error(variantToken, `unknown variant '${variantToken.value}' in enum '${token.value}'`);
+      enumName = enumInfo.name;
+      variantName = variantToken.value;
+      patternToken = variantToken;
+    } else {
+      const owner = this.variantOwners.get(variantName);
+      if (!owner) this.error(token, `unknown variant '${variantName}'`);
+      enumName = owner.enumName;
+      enumInfo = { variants: [owner.variant] };
+    }
+    const variant = enumInfo.variants.find((candidate) => candidate.name === variantName);
+    if (!variant) this.error(patternToken, `unknown variant '${variantName}' in enum '${enumName}'`);
+    const bindings = [];
+    if (this.match('LPAREN')) {
+      if (!this.match('RPAREN')) {
+        while (true) {
+          const binding = this.current();
+          if (!binding || binding.type !== 'IDENTIFIER') this.error(binding, 'expected a name for each variant field');
+          bindings.push(binding.value);
+          this.advance();
+          if (this.match('COMMA')) continue;
+          if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after variant pattern");
+          break;
+        }
+      }
+    }
+    if (bindings.length !== variant.fields.length) {
+      this.error(
+        patternToken,
+        `variant '${variantName}' has ${variant.fields.length} fields but the pattern gives ${bindings.length} names`,
+      );
+    }
+    return {
+      type: 'VariantPattern',
+      enumName,
+      variantName,
+      fields: variant.fields.map((field) => field.name),
+      bindings,
+      token: patternToken,
+    };
   }
 
   parseClass() {

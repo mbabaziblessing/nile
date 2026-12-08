@@ -34,6 +34,15 @@ These functions are available in every Nile program without an import.
 
 Define `double` and other callback functions with `fn name(item): ...`.
 
+## Equality
+
+| Signature | Description | Example |
+|---|---|---|
+| `equals(a, b)` | Compares lists, objects, records and enum values recursively by content. | `print(equals([1, {id: 2}], [1, {id: 2}]))` |
+
+The `==` operator still compares lists, objects, records and enum values by
+identity. Use `equals(a, b)` when their contents should be compared.
+
 ## Math
 
 | Signature | Description | Example |

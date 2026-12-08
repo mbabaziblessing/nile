@@ -9,8 +9,8 @@ Nile cannot run Python and TypeScript code side by side. What it can do is take 
 |---|---|
 | **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
 | **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in (implemented in 0.6). Classes with methods and single inheritance (implemented in 0.7). |
-| **TypeScript** | Optional type annotations, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Types are removed from the output. |
-| **Rust** | `enum` with data, `match` (pattern matching), `Option` and `Result` for errors instead of surprise exceptions. |
+| **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. Record annotations are parsed but ignored until type checking is implemented. |
+| **Rust** | `enum` with data and `match` (pattern matching), plus `Option` and `Result` for errors instead of surprise exceptions. |
 | **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
 
 ## Principles
@@ -72,6 +72,11 @@ Nile-file imports and imports of Node built-ins and npm packages are
 implemented in 0.6.
 
 Classes, methods, constructors and single inheritance are implemented in 0.7.
+
+Record types with positional construction and defaults, data-carrying enums,
+and `match` with literal, variant, wildcard and binding patterns are implemented
+in 0.7. Type annotations are parsed but not checked. Match guards, nested
+patterns and exhaustiveness checking are not implemented.
 
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`
