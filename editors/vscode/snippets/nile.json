@@ -1,0 +1,64 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:params}):",
+      "    $0"
+    ],
+    "description": "Declare a Nile function"
+  },
+  "Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name}:",
+      "    fn init(self, ${2:name}):",
+      "        self.${2:name} = ${2:name}",
+      "    fn ${3:method}(self):",
+      "        $0"
+    ],
+    "description": "Declare a Nile class with an initializer and method"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name}:",
+      "    ${2:Variant}(${3:value})",
+      "    ${4:Empty}"
+    ],
+    "description": "Declare a Nile enum"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value}:",
+      "    ${2:Variant}(${3:item}):",
+      "        $0",
+      "    _:",
+      "        print(\"${4:other}\")"
+    ],
+    "description": "Match a Nile value with a variant and fallback case"
+  },
+  "For loop": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items}:",
+      "    $0"
+    ],
+    "description": "Iterate over a Nile collection"
+  },
+  "If statement": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition}:",
+      "    $0"
+    ],
+    "description": "Create a Nile if block"
+  },
+  "Import": {
+    "prefix": "import",
+    "body": [
+      "import {${1:name}} from \"${2:./helpers.nile}\""
+    ],
+    "description": "Import a name from a Nile module"
+  }
+}

@@ -85,3 +85,8 @@ and exhaustiveness checking are not included in 0.7.
 - [Language design](https://github.com/mbabaziblessing/nile/blob/main/docs/DESIGN.md)
 - [Roadmap](https://github.com/mbabaziblessing/nile/blob/main/docs/ROADMAP.md)
 - [Changelog](https://github.com/mbabaziblessing/nile/blob/main/CHANGELOG.md)
+
+## VS Code extension
+
+The Nile VS Code extension provides syntax highlighting, indentation support,
+and snippets for `.nile` files. See the [extension installation instructions](https://github.com/mbabaziblessing/nile/blob/main/editors/vscode/README.md).

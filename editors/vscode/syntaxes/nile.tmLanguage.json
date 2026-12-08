@@ -1,0 +1,152 @@
+{
+  "scopeName": "source.nile",
+  "name": "Nile",
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.nile",
+      "match": "#.*$"
+    },
+    {
+      "name": "meta.import.path.nile",
+      "match": "\\b(?:from\\s+|import\\s+)(?:\"([^\"]+)\"|'([^']+)')",
+      "captures": {
+        "1": {
+          "name": "string.unquoted.import-path.nile"
+        },
+        "2": {
+          "name": "string.unquoted.import-path.nile"
+        }
+      }
+    },
+    {
+      "name": "meta.function.definition.nile",
+      "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.function.nile"
+        },
+        "2": {
+          "name": "entity.name.function.nile"
+        }
+      }
+    },
+    {
+      "name": "meta.class.definition.nile",
+      "match": "\\b(class)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.class.nile"
+        },
+        "2": {
+          "name": "entity.name.class.nile"
+        }
+      }
+    },
+    {
+      "name": "meta.type.definition.nile",
+      "match": "\\b(enum|type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.nile"
+        },
+        "2": {
+          "name": "entity.name.type.nile"
+        }
+      }
+    },
+    {
+      "name": "string.quoted.double.nile",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.nile"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.nile"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\{\\{|\\}\\}"
+        },
+        {
+          "name": "meta.interpolation.nile",
+          "contentName": "source.nile",
+          "begin": "(?<!\\{)\\{(?!\\{)",
+          "end": "(?<!\\})\\}(?!\\})",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.nile"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.nile"
+            }
+          },
+          "patterns": [
+            {
+              "include": "source.nile"
+            }
+          ]
+        },
+        {
+          "name": "constant.character.escape.nile",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "string.quoted.single.nile",
+      "begin": "'",
+      "end": "'",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.nile"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.nile"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.nile",
+          "match": "\\\\."
+        }
+      ]
+    },
+    {
+      "name": "constant.numeric.nile",
+      "match": "\\b(?:0[xX][0-9A-Fa-f]+|[0-9]+(?:\\.[0-9]+)?)\\b"
+    },
+    {
+      "name": "constant.language.nile",
+      "match": "\\b(?:true|false|none|self|PI)\\b"
+    },
+    {
+      "name": "support.function.builtin.nile",
+      "match": "\\b(?:upper|lower|trim|split|join|replace|starts_with|ends_with|sorted|reverse|sum|min|max|first|last|unique|map|filter|find|values|equals|abs|round|floor|ceil|sqrt|pow|random|random_int|now|today|sleep|from_json|to_json|read_file|write_file|append_file|file_exists|list_files|make_folder|delete_file|print|len|range|str|num|keys|get|post)\\b(?=\\s*\\()"
+    },
+    {
+      "name": "keyword.control.nile",
+      "match": "\\b(?:fn|async|await|class|if|elif|else|while|for|in|return|break|continue|import|from|as|match|enum|type|new|super|and|or|not)\\b"
+    },
+    {
+      "name": "constant.other.enum.variant.nile",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    {
+      "name": "keyword.operator.nile",
+      "match": "\\.\\.|==|!=|<=|>=|[=<>+*/%-]"
+    },
+    {
+      "name": "punctuation.section.brackets.nile",
+      "match": "[()\\[\\]{}]"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "name": "nile",
+  "displayName": "Nile",
+  "description": "Syntax highlighting and snippets for the Nile programming language.",
+  "version": "0.1.0",
+  "publisher": "blessdevelopers",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "nile",
+        "aliases": [
+          "Nile"
+        ],
+        "extensions": [
+          ".nile"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "nile",
+        "scopeName": "source.nile",
+        "path": "./syntaxes/nile.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "nile",
+        "path": "./snippets/nile.json"
+      }
+    ]
+  }
+}

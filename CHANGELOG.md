@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Added a VS Code extension for Nile syntax highlighting, indentation and snippets.
+
 ## 0.7.0 - 2026-12-09
 - Added classes with constructors, methods, async methods, inheritance, and `super`.
 - Added record types with optional defaults and parsed-but-not-checked type annotations.
