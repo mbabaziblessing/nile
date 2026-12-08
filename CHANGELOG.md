@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
-- Added Nile-file imports with public-name visibility and relative paths.
+## 0.6.0 - 2026-12-09
+- Added imports between Nile files with public-name visibility and relative paths.
 - Added module caching, circular-import diagnostics and single-file builds.
-- Added CLI `--version` and `--help` options using the package version.
-- Added standard-library helpers for text, lists, objects, math, time, JSON and files.
-- Added `in` and `not in` membership operators for strings, lists and object keys.
+- Added the standard library for text, lists, objects, math, time, JSON and files; see [docs/STDLIB.md](https://github.com/mbabaziblessing/nile/blob/main/docs/STDLIB.md).
+- Added the `in` and `not in` operators for strings, lists and object keys.
 - Added Node built-in and npm package imports, including named import aliases and ESM package loading.
+- Fixed CLI version output and usage text to read the version from package.json.
 
 ## 0.5.0
 - Added a real lexer, parser and AST-based code generator.

@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { compileFile } = require('../src/compiler');
+const packageVersion = require('../package.json').version;
 
 const cliPath = path.join(__dirname, '../src/cli.js');
 
@@ -219,13 +220,13 @@ test('built bundles load npm packages installed beside the output file', (t) => 
 });
 
 test('CLI version and help show package version and usage', () => {
-  const version = spawnSync(process.execPath, [cliPath, '--version'], { encoding: 'utf8' });
-  assert.strictEqual(version.status, 0);
-  assert.strictEqual(version.stdout.trim(), 'Nile 0.5.0');
+  const versionResult = spawnSync(process.execPath, [cliPath, '--version'], { encoding: 'utf8' });
+  assert.strictEqual(versionResult.status, 0);
+  assert.strictEqual(versionResult.stdout.trim(), `Nile ${packageVersion}`);
 
   const help = spawnSync(process.execPath, [cliPath, '--help'], { encoding: 'utf8' });
   assert.strictEqual(help.status, 0);
-  assert.match(help.stdout, /Nile 0\.5\.0/);
+  assert.ok(help.stdout.includes(`Nile ${packageVersion}`));
   assert.match(help.stdout, /Usage:/);
   assert.match(help.stdout, /--version/);
   assert.match(help.stdout, /--help/);
