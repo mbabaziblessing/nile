@@ -99,6 +99,11 @@ represented by `T?` and `none`; it is not a separate enum. Lambdas are not part
 of the language yet. The `?` operator is available only inside functions and
 returns the original `Err` value from the enclosing function.
 
+Go-style task concurrency is implemented in 0.9 step B. `spawn` starts a
+function call and returns a `Task[T]`; `await` retrieves its result. The
+`all`, `all_results`, and `race` helpers coordinate task lists. A failed task
+that is never awaited reports a Nile error instead of a raw Node rejection.
+
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile run --check`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`
 - Source maps, so errors point at `.nile` lines even in the JavaScript output

@@ -55,10 +55,11 @@ fn first[T](items: list[T]) -> T:
 lookup: map[string, number] = {age: 30}
 result: Result[number, string] = make_result()
 option: Option[string] = maybe_name()
+task: Task[number] = spawn first([1, 2])
 ```
 
-The same square-bracket syntax applies to the built-in `Result` and to
-user-defined generic types; Nile does not use angle brackets for generic
+The same square-bracket syntax applies to the built-in `Result` and `Task` and
+to user-defined generic types; Nile does not use angle brackets for generic
 arguments. Optional values use `T?` and `none`, not an `Option` enum.
 
 ## `Result` and postfix `?`
@@ -95,6 +96,41 @@ The standard library provides `is_ok`, `is_err`, `unwrap`, `unwrap_or`, and
 `attempt`. `attempt(f, args...)` returns `Ok(value)` or `Err(message)` if the
 call throws. For async functions it returns a promise that resolves to a
 Result, so write `await attempt(async_fn, args...)`.
+
+## Tasks and `spawn`
+
+`spawn` is a prefix expression that must be followed by a function call:
+
+```nile
+async fn load_page(url: string) -> string:
+    return await fetch_text(url)
+
+task: Task[string] = spawn load_page("/home")
+page: string = await task
+```
+
+`spawn` starts the call and returns `Task[T]`, where `T` is the function's
+declared return type (or `any` when it is unknown). It works for both async and
+ordinary functions. Synchronous exceptions thrown during the call are saved
+and rethrown when the task is awaited. Awaiting `Task[T]` produces `T`; using
+the task where its result is expected without `await` is an error.
+
+`sleep(ms)` also returns `Task[none]`. The `all`, `all_results`, and `race`
+helpers accept a list of tasks and return tasks themselves:
+
+```nile
+tasks: list[Task[number]] = [spawn work(1), spawn work(2)]
+values: list[number] = await all(tasks)
+results: list[Result[number, string]] = await all_results(tasks)
+winner: number = await race(tasks)
+```
+
+`all` preserves input order and propagates the first failure.
+`all_results` preserves input order while converting each success or failure
+to `Ok(value)` or `Err(message)`; it does not throw for task failures.
+`race` returns the first completed task's result. An unawaited failed task
+reports `Nile error: task failed: <message>` and sets the process exit code to
+1 rather than producing a raw Node stack trace.
 
 ## Aliases, records and enum fields
 

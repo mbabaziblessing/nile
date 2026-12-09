@@ -95,7 +95,10 @@ function compile(source) {
     const body = generate(ast, source);
     return PRELUDE
       + 'async function __main() {\n' + body + '\n}\n'
-      + 'var __nile = __main().catch(function (e) {\n'
+      + 'var __nile = __main().then(function () {\n'
+      + '  __nile_report_unobserved_tasks();\n'
+      + '}).catch(function (e) {\n'
+      + '  __nile_report_unobserved_tasks();\n'
       + "  var why = e && e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : '';\n"
       + "  console.error('Nile error: ' + (e && e.message ? e.message : e) + why);\n"
       + '  process.exitCode = 1;\n'

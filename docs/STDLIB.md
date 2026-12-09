@@ -79,7 +79,24 @@ Use postfix `?` inside a function to return an `Err` immediately or extract an
 |---|---|---|
 | `now()` | Returns the current time in milliseconds since the Unix epoch. | `started = now()` |
 | `today()` | Returns the current UTC date as `YYYY-MM-DD` text. | `print(today())` |
-| `sleep(ms)` | Asynchronously waits for a number of milliseconds. | `await sleep(500)` |
+| `sleep(ms)` | Returns a `Task[none]` that completes after the given milliseconds. | `await sleep(500)` |
+
+## Tasks
+
+`spawn function_name(arguments)` starts the call immediately and returns a
+`Task[T]`. A task can be awaited to get its result. Synchronous errors thrown
+while starting the call are captured and rethrown when awaited. A failed task
+that is never awaited prints a Nile error and sets the process exit code to 1.
+
+| Signature | Description | Example |
+|---|---|---|
+| `all(tasks)` | Returns a task for all results, in input order; the first failure is thrown. | `values = await all(tasks)` |
+| `all_results(tasks)` | Returns a task for ordered `Ok(value)` / `Err(message)` results and does not throw for task failures. | `results = await all_results(tasks)` |
+| `race(tasks)` | Returns a task for the result of the first task to finish. | `winner = await race(tasks)` |
+
+These helpers accept lists of tasks. `all` and `race` propagate a task failure
+when their returned task is awaited; `all_results` converts each task failure
+to `Err` with the error text.
 
 ## JSON
 

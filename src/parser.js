@@ -32,6 +32,7 @@ AST node shapes:
   BinaryExpression: { type: 'BinaryExpression', operator, left, right }
   UnaryExpression: { type: 'UnaryExpression', operator, argument }
   TryExpression: { type: 'TryExpression', argument, token }
+  SpawnExpression: { type: 'SpawnExpression', argument: CallExpression, token }
   AwaitExpression: { type: 'AwaitExpression', argument }
   NewExpression: { type: 'NewExpression', callee, arguments }
   SuperExpression: { type: 'SuperExpression', token }
@@ -120,6 +121,7 @@ class Parser {
     if (/expected '\]'|close generic/i.test(message)) tip = "add a closing ']' to finish the type";
     if (/can only be used inside a function/i.test(message)) tip = 'return the Result from a function or move ? inside one';
     if (/postfix.*followed by an expression/i.test(message)) tip = 'put ? directly after the Result expression';
+    if (/spawn.*followed by a call expression/i.test(message)) tip = 'write spawn function_name(arguments)';
     if (/annotated variable/i.test(message)) tip = "add '= value' after the variable type";
     if (/self parameter must not have/i.test(message)) tip = "leave 'self' unannotated";
     throw diagnostic(at.line, at.column, message, this.source, tip);
@@ -868,6 +870,15 @@ class Parser {
     if (this.isOperator('-')) {
       const token = this.advance();
       return { type: 'UnaryExpression', operator: token.value, argument: this.parseUnary(), token };
+    }
+    if (this.current().type === 'IDENTIFIER' && this.current().value === 'spawn'
+        && this.peek() && this.peek().column > this.current().column + 'spawn'.length
+        && this.peek().type !== 'LPAREN'
+        && this.isExpressionStart(this.peek())) {
+      const token = this.advance();
+      const argument = this.parsePostfix();
+      if (argument.type !== 'CallExpression') this.error(token, "'spawn' must be followed by a call expression");
+      return { type: 'SpawnExpression', argument, token };
     }
     if (this.current().type === 'IDENTIFIER' && this.current().value === 'await') {
       const token = this.advance();

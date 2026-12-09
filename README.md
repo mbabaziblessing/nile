@@ -63,6 +63,7 @@ nile check hello.nile
 - Record types with defaults and optional type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
 - Built-in `Result[T, E]`, `Ok`/`Err`, Result helpers, and postfix `?` error propagation
+- Go-style concurrency with `spawn`, `Task[T]`, `await`, `all`, `all_results`, and `race`
 - Gradual type checking with `nile check`, `nile check --json`, and `nile run --check`
 - Optional type annotations and square-bracket generic syntax
 - Async/await and HTTP helpers

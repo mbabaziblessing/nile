@@ -1,0 +1,38 @@
+async fn fetch(label: string, delay: number) -> string:
+    await sleep(delay)
+    print("finished {label}")
+    return label
+
+async fn fail_task() -> string:
+    await sleep(60)
+    print("finished failure")
+    return unwrap(Err("broken"))
+
+async fn delayed_value(label: string, delay: number) -> string:
+    await sleep(delay)
+    return label
+
+tasks = [
+    spawn fetch("first", 240),
+    spawn fetch("second", 80),
+    spawn fetch("third", 160)
+]
+values = await all(tasks)
+print("all order: {join(values, ",")}")
+
+outcomes = await all_results([
+    spawn fetch("safe", 200),
+    spawn fail_task()
+])
+for outcome in outcomes:
+    match outcome:
+        Ok(value):
+            print("ok: {value}")
+        Err(message):
+            print("error: {message}")
+
+winner = await race([
+    spawn delayed_value("slow", 240),
+    spawn delayed_value("quick", 80)
+])
+print("race winner: {winner}")

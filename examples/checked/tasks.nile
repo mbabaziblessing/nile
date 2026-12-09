@@ -1,0 +1,19 @@
+async fn fetch(label: string, delay: number) -> string:
+    await sleep(delay)
+    return label
+
+async fn delayed_value(label: string, delay: number) -> string:
+    await sleep(delay)
+    return label
+
+tasks: list[Task[string]] = [
+    spawn fetch("first", 240),
+    spawn fetch("second", 80),
+    spawn fetch("third", 160)
+]
+values: list[string] = await all(tasks)
+print(join(values, ","))
+
+outcomes: list[Result[string, string]] = await all_results(tasks)
+winner: string = await race(tasks)
+print(winner)

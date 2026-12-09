@@ -1,0 +1,9 @@
+finished second
+finished third
+finished first
+all order: first,second,third
+finished failure
+finished safe
+ok: safe
+error: Nile Result error: cannot unwrap Err(error=broken)
+race winner: quick

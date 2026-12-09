@@ -1,0 +1,4 @@
+fn get_count() -> number:
+    return 3
+
+count: number = spawn get_count()

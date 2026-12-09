@@ -1,0 +1,4 @@
+fn fail_now():
+    return unwrap(Err("broken"))
+
+task = spawn fail_now()

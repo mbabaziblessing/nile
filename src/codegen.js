@@ -52,7 +52,7 @@ function random_int(a, b) { return Math.floor(Math.random() * (b - a + 1)) + a; 
 var PI = Math.PI;
 function now() { return Date.now(); }
 function today() { return new Date().toISOString().slice(0, 10); }
-async function sleep(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+function sleep(ms) { return __nile_task(function () { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }, null); }
 var __nile_fs = typeof require === 'function' ? require('fs') : null;
 function __nile_file_failure(action, filePath, error) {
   var reason = error && error.code === 'ENOENT' ? 'file or folder does not exist' : (error && error.message ? error.message : String(error));
@@ -153,6 +153,8 @@ function __nile_enum_constructor(enumName, variant, fields) {
 }
 var Result = Object.create(null);
 var __nile_try_return = Symbol('nile Result propagation');
+var __nile_tasks = [];
+var __nile_main_finished = false;
 Result.Ok = __nile_enum_constructor('Result', 'Ok', ['value']);
 Result.Err = __nile_enum_constructor('Result', 'Err', ['error']);
 var Ok = Result.Ok;
@@ -168,6 +170,57 @@ function unwrap(value) {
 }
 function unwrap_or(value, fallback) { return __nile_is_ok(value) ? value.value : fallback; }
 function __nile_error_text(error) { return error && error.message ? error.message : String(error); }
+function __nile_task(work, sourceLine) {
+  var state = { observed: false, settled: false, error: null, reported: false, sourceLine: sourceLine };
+  __nile_tasks.push(state);
+  var promise;
+  try { promise = Promise.resolve(work()); }
+  catch (error) { promise = Promise.reject(error); }
+  state.promise = promise.then(function (value) {
+    state.settled = true;
+    return value;
+  }, function (error) {
+    state.settled = true;
+    state.error = error;
+    if (__nile_main_finished) __nile_report_task_failure(state);
+    throw error;
+  });
+  state.promise.catch(function () {});
+  return {
+    then: function (resolve, reject) {
+      state.observed = true;
+      return state.promise.then(resolve, reject);
+    }
+  };
+}
+function __nile_report_task_failure(state) {
+  if (state.reported || state.observed || !state.settled || !state.error) return;
+  state.reported = true;
+  console.error('Nile error: task failed: ' + __nile_error_text(state.error)
+    + (state.sourceLine ? ' (spawned at line ' + state.sourceLine + ')' : ''));
+  if (typeof process !== 'undefined') process.exitCode = 1;
+}
+function __nile_report_unobserved_tasks() {
+  __nile_main_finished = true;
+  __nile_tasks.forEach(__nile_report_task_failure);
+}
+function all(tasks) {
+  return __nile_task(function () {
+    return Promise.all(tasks.map(function (task) { return Promise.resolve(task); }));
+  }, null);
+}
+function all_results(tasks) {
+  return __nile_task(function () {
+    return Promise.all(tasks.map(function (task) {
+      return Promise.resolve(task).then(Ok, function (error) { return Err(__nile_error_text(error)); });
+    }));
+  }, null);
+}
+function race(tasks) {
+  return __nile_task(function () {
+    return Promise.race(tasks.map(function (task) { return Promise.resolve(task); }));
+  }, null);
+}
 function attempt(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
   try {
@@ -557,6 +610,9 @@ class Generator {
       }
       case 'TryExpression':
         return '__nile_try(' + this.expression(node.argument) + ')';
+      case 'SpawnExpression':
+        return '__nile_task(function () { return ' + this.expression(node.argument) + '; }, '
+          + node.token.line + ')';
       case 'CallExpression': {
         const args = node.arguments.map((arg) => this.expression(arg)).join(', ');
         if (node.callee.type === 'SuperExpression') {

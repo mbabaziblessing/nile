@@ -10,6 +10,10 @@ function list(item = any) {
   return { kind: 'list', item };
 }
 
+function task(value = any) {
+  return { kind: 'task', value };
+}
+
 function object(fields) {
   return { kind: 'object', fields };
 }
@@ -42,6 +46,17 @@ function result(value = any, error = any) {
 function signature(parameters, result, minArgs = parameters.length, maxArgs = parameters.length) {
   return { parameters, result, minArgs, maxArgs };
 }
+
+const typeVariable = { kind: 'typevar', name: 'T' };
+const allSignature = signature([list(task(typeVariable))], task(list(typeVariable)));
+allSignature.generic = true;
+const allResultsSignature = signature(
+  [list(task(typeVariable))],
+  task(list(result(typeVariable, string))),
+);
+allResultsSignature.generic = true;
+const raceSignature = signature([list(task(typeVariable))], task(typeVariable));
+raceSignature.generic = true;
 
 const stdlibTypes = Object.freeze({
   print: signature([any], none, 0, Infinity),
@@ -88,7 +103,10 @@ const stdlibTypes = Object.freeze({
   random_int: signature([number, number], number),
   now: signature([], number),
   today: signature([], string),
-  sleep: signature([number], none),
+  sleep: signature([number], task(none)),
+  all: allSignature,
+  all_results: allResultsSignature,
+  race: raceSignature,
   read_file: signature([string], string),
   write_file: signature([string, string], none),
   append_file: signature([string, string], none),
@@ -113,6 +131,7 @@ module.exports = {
   bool,
   none,
   list,
+  task,
   object,
   functionType,
   result,

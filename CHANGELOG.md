@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Added Go-style `spawn` concurrency with `Task[T]` and `await` for async and ordinary functions.
+- Added `all`, `all_results`, and `race` task coordination helpers; `sleep(ms)` now returns a task.
+- Deferred synchronous task-start errors until await and added clear reporting for failed, unawaited tasks.
+- Added gradual checker support for `Task[T]`, spawned calls, task awaiting and task helpers.
+- Added the task example, VS Code `spawn` highlighting and snippet, and task documentation.
 - Added the built-in generic `Result[T, E]` with `Ok` and `Err` variants.
 - Added `is_ok`, `is_err`, `unwrap`, `unwrap_or`, and sync/async-capable `attempt`.
 - Added postfix `?` to unwrap `Ok` values or return the original `Err` from a function.

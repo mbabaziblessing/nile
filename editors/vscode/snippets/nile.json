@@ -60,5 +60,12 @@
       "import {${1:name}} from \"${2:./helpers.nile}\""
     ],
     "description": "Import a name from a Nile module"
+  },
+  "Spawn task": {
+    "prefix": "spawn",
+    "body": [
+      "${1:task} = spawn ${2:function_name}(${3:arguments})"
+    ],
+    "description": "Start a Nile function call as a task"
   }
 }

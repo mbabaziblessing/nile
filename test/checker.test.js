@@ -335,7 +335,7 @@ test('every example passes nile check without running the program', () => {
 });
 
 test('checked examples run with their saved output', () => {
-  for (const name of ['main', 'bare', 'results']) {
+  for (const name of ['main', 'bare', 'results', 'tasks']) {
     const example = path.join(repositoryRoot, 'examples', 'checked', `${name}.nile`);
     const expected = fs.readFileSync(path.join(__dirname, 'expected', 'checked', `${name}.out`), 'utf8');
     const result = spawnSyncNoColor(process.execPath, [cliPath, 'run', example], {

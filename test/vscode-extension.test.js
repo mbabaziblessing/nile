@@ -46,7 +46,7 @@ test('extension manifest contributes the Nile language, grammar and snippets', (
     && item.path === './snippets/nile.json'));
 
   const snippets = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'snippets/nile.json'), 'utf8'));
-  for (const prefix of ['fn', 'class', 'enum', 'match', 'for', 'if', 'import']) {
+  for (const prefix of ['fn', 'class', 'enum', 'match', 'for', 'if', 'import', 'spawn']) {
     assert.ok(Object.values(snippets).some((snippet) => snippet.prefix === prefix), `missing ${prefix} snippet`);
   }
 });
@@ -76,12 +76,22 @@ test('TextMate grammar highlights built-in types after annotations and return ar
   const typePattern = grammar.patterns.find((pattern) => pattern.name === 'storage.type.builtin.nile');
   assert.ok(typePattern, 'missing built-in type grammar rule');
   const typeRegex = new RegExp(typePattern.match);
-  for (const name of ['number', 'string', 'bool', 'none', 'any', 'Result']) {
+  for (const name of ['number', 'string', 'bool', 'none', 'any', 'Result', 'Task']) {
     assert.match(`: ${name}`, typeRegex, `missing annotation highlight for ${name}`);
     assert.match(`-> ${name}`, typeRegex, `missing return-type highlight for ${name}`);
   }
   assert.match('[number', typeRegex);
   assert.match('| string', typeRegex);
+});
+
+test('TextMate grammar highlights spawn only when used as a prefix', () => {
+  const grammar = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'syntaxes/nile.tmLanguage.json'), 'utf8'));
+  const spawnPattern = grammar.patterns.find((pattern) => pattern.name === 'keyword.control.nile'
+    && new RegExp(pattern.match).test('spawn fetch_page(url)'));
+  assert.ok(spawnPattern, 'missing contextual spawn keyword rule');
+  const spawnRegex = new RegExp(spawnPattern.match);
+  assert.match('spawn fetch_page(url)', spawnRegex);
+  assert.doesNotMatch('spawn = 1', spawnRegex);
 });
 
 test('main npm package does not include editors', () => {

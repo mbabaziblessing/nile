@@ -14,6 +14,7 @@ const {
   string,
   bool,
   none,
+  task,
   result,
 } = require('./stdlib-types');
 
@@ -61,6 +62,7 @@ function sameType(left, right) {
   if (left === right) return true;
   if (!left || !right || left.kind !== right.kind) return false;
   if (left.kind === 'list') return sameType(left.item, right.item);
+  if (left.kind === 'task') return sameType(left.value, right.value);
   if (left.kind === 'map') return sameType(left.value, right.value);
   if (left.kind === 'union') {
     return left.members.length === right.members.length
@@ -141,6 +143,7 @@ function compatible(actual, expected) {
   }
   if (actual.kind !== expected.kind) return false;
   if (actual.kind === 'list') return compatible(actual.item, expected.item);
+  if (actual.kind === 'task') return compatible(actual.value, expected.value);
   if (actual.kind === 'map') return compatible(actual.value, expected.value);
   if (actual.kind === 'object') {
     return Object.entries(expected.fields).every(([name, expectedType]) => (
@@ -155,6 +158,7 @@ function compatible(actual, expected) {
 function displayType(type) {
   if (isAny(type)) return 'any';
   if (type.kind === 'list') return `list[${displayType(type.item)}]`;
+  if (type.kind === 'task') return `Task[${displayType(type.value)}]`;
   if (type.kind === 'map') return `map[string, ${displayType(type.value)}]`;
   if (type.kind === 'union') return type.members.map(displayType).join(' | ');
   if (type.kind === 'object') return 'object';
@@ -169,10 +173,22 @@ function displayType(type) {
   return type.kind;
 }
 
+function mismatchTip(actual, expected, fallback) {
+  if (actual && actual.kind === 'task' && (!expected || expected.kind !== 'task')) {
+    return 'use await to get the task result';
+  }
+  return fallback;
+}
+
 function substituteType(type, substitutions) {
   if (!type) return any;
   if (type.kind === 'typevar') return substitutions.get(type.name) || any;
   if (type.kind === 'list') return { kind: 'list', item: substituteType(type.item, substitutions) };
+  if (type.kind === 'task') return task(substituteType(type.value, substitutions));
+  if (isResultType(type)) {
+    const [value, error] = resultArguments(type);
+    return result(substituteType(value, substitutions), substituteType(error, substitutions));
+  }
   if (type.kind === 'map') {
     return {
       kind: 'map',
@@ -216,6 +232,13 @@ function inferTypeVariables(expected, actual, substitutions) {
   }
   if (expected.kind === 'list' && actual.kind === 'list') {
     inferTypeVariables(expected.item, actual.item, substitutions);
+  } else if (expected.kind === 'task' && actual.kind === 'task') {
+    inferTypeVariables(expected.value, actual.value, substitutions);
+  } else if (isResultType(expected) && isResultType(actual)) {
+    const expectedArguments = resultArguments(expected);
+    const actualArguments = resultArguments(actual);
+    inferTypeVariables(expectedArguments[0], actualArguments[0], substitutions);
+    inferTypeVariables(expectedArguments[1], actualArguments[1], substitutions);
   } else if (expected.kind === 'map' && actual.kind === 'map') {
     inferTypeVariables(expected.value, actual.value, substitutions);
   } else if (expected.kind === 'object' && actual.kind === 'object') {
@@ -245,6 +268,7 @@ function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new
     if (node.name === 'bool') return bool;
     if (node.name === 'none') return none;
     if (node.name === 'Result') return result();
+    if (node.name === 'Task') return task();
     if (aliases.has(node.name)) {
       if (resolving.has(node.name)) return any;
       const next = new Set(resolving);
@@ -267,6 +291,7 @@ function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new
     if (baseName === 'list') return { kind: 'list', item: args[0] || any };
     if (baseName === 'map') return { kind: 'map', key: args[0] || string, value: args[1] || any };
     if (baseName === 'Result') return result(args[0] || any, args[1] || any);
+    if (baseName === 'Task') return task(args[0] || any);
     return any;
   }
   if (node.type === 'ObjectType') {
@@ -359,6 +384,7 @@ class Checker {
     const global = this.scopes[0];
     const resultType = result();
     this.namedTypes.set('Result', resultType);
+    this.namedTypes.set('Task', task());
     global.set('Result', { type: resultType, builtin: true });
     global.set('Ok', { resultVariant: 'Ok', builtin: true });
     global.set('Err', { resultVariant: 'Err', builtin: true });
@@ -765,7 +791,7 @@ class Checker {
             this.addProblem(
               tokenOf(node.value) || node.token,
               `expected ${displayType(symbol.declaredType)} but got ${displayType(resultType)}`,
-              'change the value or change the annotation',
+              mismatchTip(resultType, symbol.declaredType, 'change the value or change the annotation'),
             );
           }
           symbol.type = symbol.declaredType || resultType;
@@ -773,7 +799,7 @@ class Checker {
           this.addProblem(
             tokenOf(node.value) || node.token,
             `expected ${displayType(symbol.declaredType)} but got ${displayType(valueType)}`,
-            'change the value or change the annotation',
+            mismatchTip(valueType, symbol.declaredType, 'change the value or change the annotation'),
           );
         } else {
           symbol.type = symbol.declaredType || valueType;
@@ -834,7 +860,7 @@ class Checker {
           this.addProblem(
             tokenOf(node.argument) || node.token,
             `return expected ${displayType(expected)} but got ${displayType(actual)}`,
-            'change the returned value or the function return annotation',
+            mismatchTip(actual, expected, 'change the returned value or the function return annotation'),
           );
         }
         return;
@@ -1080,7 +1106,7 @@ class Checker {
         this.addProblem(
           tokenOf(args[index]) || node.token,
           `argument ${index + 1}${name} expected ${displayType(expected)} but got ${displayType(actual)}`,
-          'pass a value with the declared parameter type',
+          mismatchTip(actual, expected, 'pass a value with the declared parameter type'),
         );
       }
     }
@@ -1133,6 +1159,10 @@ class Checker {
 
   checkOperator(operator, left, right, token) {
     if (isAny(left) || isAny(right)) return any;
+    if (left.kind === 'task' || right.kind === 'task') {
+      this.addProblem(token, 'task value used without await', 'use await to get the task result');
+      return any;
+    }
     if (operator === '+') {
       if (left.kind === 'number' && right.kind === 'number') return number;
       if (left.kind === 'string' && right.kind === 'string') return string;
@@ -1272,7 +1302,12 @@ class Checker {
         for (const argument of node.arguments) this.infer(argument);
         return any;
       case 'AwaitExpression':
-        return this.infer(node.argument);
+        {
+          const argument = this.infer(node.argument);
+          return argument.kind === 'task' ? argument.value : argument;
+        }
+      case 'SpawnExpression':
+        return task(this.infer(node.argument));
       case 'TryExpression': {
         const actual = this.infer(node.argument);
         const resultType = resultEnumOf(actual);
