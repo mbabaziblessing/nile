@@ -151,6 +151,40 @@ function __nile_enum_constructor(enumName, variant, fields) {
     return __nile_make_enum(enumName, variant, fields, Array.prototype.slice.call(arguments));
   };
 }
+var Result = Object.create(null);
+var __nile_try_return = Symbol('nile Result propagation');
+Result.Ok = __nile_enum_constructor('Result', 'Ok', ['value']);
+Result.Err = __nile_enum_constructor('Result', 'Err', ['error']);
+var Ok = Result.Ok;
+var Err = Result.Err;
+function __nile_is_ok(value) { return __nile_is_variant(value, 'Result', 'Ok'); }
+function __nile_is_err(value) { return __nile_is_variant(value, 'Result', 'Err'); }
+function is_ok(value) { return __nile_is_ok(value); }
+function is_err(value) { return __nile_is_err(value); }
+function unwrap(value) {
+  if (__nile_is_ok(value)) return value.value;
+  if (__nile_is_err(value)) throw new Error('Nile Result error: cannot unwrap ' + String(value));
+  throw new Error('Nile Result error: unwrap expected a Result value but got ' + String(value));
+}
+function unwrap_or(value, fallback) { return __nile_is_ok(value) ? value.value : fallback; }
+function __nile_error_text(error) { return error && error.message ? error.message : String(error); }
+function attempt(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  try {
+    var value = fn.apply(null, args);
+    if (value && typeof value.then === 'function') {
+      return value.then(Ok, function (error) { return Err(__nile_error_text(error)); });
+    }
+    return Ok(value);
+  } catch (error) {
+    return Err(__nile_error_text(error));
+  }
+}
+function __nile_try(value) {
+  if (__nile_is_ok(value)) return value.value;
+  if (__nile_is_err(value)) throw { [__nile_try_return]: value };
+  throw new Error('Nile ? error: expected a Result value but got ' + String(value));
+}
 function __nile_print() {
   var values = Array.prototype.slice.call(arguments).map(function (value) {
     return value !== null && typeof value === 'object' && value[__nile_meta] ? String(value) : value;
@@ -264,11 +298,12 @@ class Generator {
         this.scopes.push(new Set(node.params));
         this.asyncStack.push(node.async ? 'asyncfn' : 'fn');
         const body = this.generateStatements(node.body, indent + 1);
+        const protectedBody = this.wrapTryBody(body, pad, this.containsTryExpression(node.body));
         this.asyncStack.pop();
         this.scopes.pop();
         return [
           pad + (node.async ? 'async ' : '') + 'function ' + node.name + '(' + node.params.join(', ') + ') {',
-          ...body,
+          ...protectedBody,
           pad + '}',
         ];
       }
@@ -404,6 +439,36 @@ class Generator {
     return out;
   }
 
+  containsTryExpression(value) {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some((item) => this.containsTryExpression(item));
+    if (value.type === 'TryExpression') return true;
+    if (value.type === 'FunctionDeclaration' || value.type === 'ClassDeclaration') return false;
+    return Object.values(value).some((item) => this.containsTryExpression(item));
+  }
+
+  wrapTryBody(body, pad, shouldWrap) {
+    if (!shouldWrap) return body;
+    const errorName = this.uniqueName('__nile_try_error');
+    return [
+      pad + '  try {',
+      ...body.map((line) => '  ' + line),
+      pad + '  } catch (' + errorName + ') {',
+      pad + '    if (' + errorName + ' && Object.prototype.hasOwnProperty.call(' + errorName
+        + ', __nile_try_return)) return ' + errorName + '[__nile_try_return];',
+      pad + '    throw ' + errorName + ';',
+      pad + '  }',
+    ];
+  }
+
+  uniqueName(prefix) {
+    let index = 0;
+    let name = prefix;
+    while (this.usedNames.has(name)) name = prefix + '_' + (++index);
+    this.usedNames.add(name);
+    return name;
+  }
+
   generateClass(node, pad, indent) {
     this.classNames.add(node.name);
     this.scopes[this.scopes.length - 1].add(node.name);
@@ -415,12 +480,13 @@ class Generator {
       this.asyncStack.push(method.async ? 'asyncfn' : 'fn');
       this.classContexts.push({ name: node.name, parent: node.parent, method: method.name });
       const body = this.generateStatements(method.body, indent + 2);
+      const protectedBody = this.wrapTryBody(body, '  '.repeat(indent + 1), this.containsTryExpression(method.body));
       this.classContexts.pop();
       this.asyncStack.pop();
       this.scopes.pop();
       const methodName = method.name === 'init' ? 'constructor' : method.name;
       out.push('  '.repeat(indent + 1) + (method.async ? 'async ' : '') + methodName + '(' + params.join(', ') + ') {');
-      out.push(...body);
+      out.push(...protectedBody);
       out.push('  '.repeat(indent + 1) + '}');
     }
     out.push(pad + '}');
@@ -489,6 +555,8 @@ class Generator {
         }
         return '(await ' + this.expression(node.argument) + ')';
       }
+      case 'TryExpression':
+        return '__nile_try(' + this.expression(node.argument) + ')';
       case 'CallExpression': {
         const args = node.arguments.map((arg) => this.expression(arg)).join(', ');
         if (node.callee.type === 'SuperExpression') {

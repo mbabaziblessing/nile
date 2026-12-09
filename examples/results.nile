@@ -1,0 +1,28 @@
+fn parse_number(text: string) -> Result[number, string]:
+    value = num(text)
+    if value != value:
+        return Err("not a number")
+    return Ok(value)
+
+fn add_parsed(text: string) -> Result[number, string]:
+    left = parse_number(text)?
+    right = parse_number(text)?
+    return Ok(left + right)
+
+fn parse_json(text):
+    return from_json(text)
+
+match add_parsed("20"):
+    Ok(value):
+        print("sum={value}")
+    Err(error):
+        print("error={error}")
+
+match add_parsed("bad"):
+    Ok(value):
+        print("sum={value}")
+    Err(error):
+        print("error={error}")
+
+print("attempt failed:", is_err(attempt(parse_json, "not json")))
+print("fallback:", unwrap_or(Err("missing"), 7))

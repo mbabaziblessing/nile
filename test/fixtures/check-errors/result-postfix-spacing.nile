@@ -1,0 +1,2 @@
+fn invalid():
+    return Ok(1)? another_value

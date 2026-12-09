@@ -76,7 +76,7 @@ test('TextMate grammar highlights built-in types after annotations and return ar
   const typePattern = grammar.patterns.find((pattern) => pattern.name === 'storage.type.builtin.nile');
   assert.ok(typePattern, 'missing built-in type grammar rule');
   const typeRegex = new RegExp(typePattern.match);
-  for (const name of ['number', 'string', 'bool', 'none', 'any']) {
+  for (const name of ['number', 'string', 'bool', 'none', 'any', 'Result']) {
     assert.match(`: ${name}`, typeRegex, `missing annotation highlight for ${name}`);
     assert.match(`-> ${name}`, typeRegex, `missing return-type highlight for ${name}`);
   }

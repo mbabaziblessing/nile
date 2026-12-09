@@ -57,9 +57,44 @@ result: Result[number, string] = make_result()
 option: Option[string] = maybe_name()
 ```
 
-The same square-bracket syntax applies to user-defined generic types such as
-`Result[number, string]` and `Option[string]`; Nile does not use angle brackets
-for generic arguments.
+The same square-bracket syntax applies to the built-in `Result` and to
+user-defined generic types; Nile does not use angle brackets for generic
+arguments. Optional values use `T?` and `none`, not an `Option` enum.
+
+## `Result` and postfix `?`
+
+`Result[T, E]` is a built-in generic enum. `Ok(value)` carries a successful
+value, and `Err(error)` carries an error. Both variants can be matched by bare
+or qualified name:
+
+```nile
+fn parse_number(text: string) -> Result[number, string]:
+    value = num(text)
+    if value != value:
+        return Err("not a number")
+    return Ok(value)
+
+fn increment(text: string) -> Result[number, string]:
+    value = parse_number(text)?
+    return Ok(value + 1)
+
+match increment("41"):
+    Ok(value):
+        print(value)
+    Err(message):
+        print(message)
+```
+
+Postfix `?` unwraps an `Ok` value. On `Err`, it immediately returns that same
+Result from the enclosing function. It works in nested expressions and async
+functions, but not at top level. It is separate from the optional type marker:
+`string?` in a type means `string | none`; `result?` in an expression
+propagates a Result.
+
+The standard library provides `is_ok`, `is_err`, `unwrap`, `unwrap_or`, and
+`attempt`. `attempt(f, args...)` returns `Ok(value)` or `Err(message)` if the
+call throws. For async functions it returns a promise that resolves to a
+Result, so write `await attempt(async_fn, args...)`.
 
 ## Aliases, records and enum fields
 
@@ -80,8 +115,8 @@ expressions:
 
 ```nile
 enum Reply:
-    Ok(value: map[string, number | none])
-    Error(message: string)
+    Success(value: map[string, number | none])
+    Failure(message: string)
 ```
 
 Record and enum declarations still generate their runtime values. Type aliases,
@@ -124,6 +159,11 @@ The checker reports:
   on known class instances.
 - Signatures and diagnostics across imported Nile files. Each imported file is
   checked once per command.
+- `Result[T, E]` constructors and matches, return compatibility for annotated
+  Result functions, and `?` expressions. The `?` operator must be used inside
+  a function whose return type is `Result` or `any`; its error type must fit
+  the enclosing Result's error type.
+- The default value passed to `unwrap_or` must fit the Result's value type.
 
 ```nile
 fn greet(name: string) -> string:
@@ -151,4 +191,6 @@ site. If inference is not possible, the result falls back to `any`.
 The checker does not yet support match guards, nested patterns, or checking
 Node/npm package APIs. A class field with no annotation or inferable assignment
 type remains `any`; exhaustiveness checking is performed only when the matched
-value has a known enum type.
+value has a known enum type. `attempt` returns a Result whose value type is
+inferred from a known function signature; otherwise it is `any`. `?` does not
+perform any additional narrowing beyond extracting the Result's value type.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- Added the built-in generic `Result[T, E]` with `Ok` and `Err` variants.
+- Added `is_ok`, `is_err`, `unwrap`, `unwrap_or`, and sync/async-capable `attempt`.
+- Added postfix `?` to unwrap `Ok` values or return the original `Err` from a function.
+- Added checker support for Result constructors, helpers, propagation and exhaustive matches.
+- Added deterministic Result examples and documentation.
+
 ## 0.8.0 - 2026-12-09
 - Added parsed, erased type annotations, aliases, unions, object/function types, and square-bracket generics.
 - Added gradual `nile check` and `nile run --check` commands, plus JSON diagnostics with `nile check --json`.

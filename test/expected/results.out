@@ -1,0 +1,4 @@
+sum=40
+error=not a number
+attempt failed: true
+fallback: 7

@@ -1,0 +1,34 @@
+fn wrong_return_type() -> number:
+    return Ok(1)?
+
+fn wrong_error_type() -> Result[number, number]:
+    return Err("text")?
+
+fn wrong_result_value() -> Result[number, string]:
+    return Ok("text")
+
+fn wrong_plain_value() -> Result[number, string]:
+    return 4
+
+fn wrong_default() -> number:
+    return unwrap_or(Ok(1), "fallback")
+
+fn wrong_unwrap() -> number:
+    return unwrap(4)
+
+fn wrong_constructor() -> Result[number, string]:
+    return Ok()
+
+fn incomplete(value: Result[number, string]) -> number:
+    match value:
+        Ok(number):
+            return number
+
+fn takes_text_result(value: Result[string, string]):
+    return value
+
+fn takes_numeric_error(value: Result[number, number]):
+    return value
+
+takes_text_result(Ok(5))
+takes_numeric_error(Err("text"))

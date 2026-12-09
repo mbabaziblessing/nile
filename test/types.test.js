@@ -75,8 +75,8 @@ test('parses annotated variables, type aliases and full types in records and enu
       + 'type User:\n'
       + '    ids: list[UserId?]\n'
       + '    profile: {name: string, age: number}\n'
-      + 'enum Result:\n'
-      + '    Ok(value: map[string, number | none])\n'
+      + 'enum Reply:\n'
+      + '    Success(value: map[string, number | none])\n'
       + '    Empty',
   );
   assert.strictEqual(ast.body[0].annotation.name, 'number');

@@ -6,7 +6,16 @@ const { parse } = require('./parser');
 const { formatCompileError } = require('./compiler');
 const { formatDiagnostic } = require('./errors');
 const { parseImports } = require('./modules');
-const { stdlibTypes, stdlibValues, any, number, string, bool, none } = require('./stdlib-types');
+const {
+  stdlibTypes,
+  stdlibValues,
+  any,
+  number,
+  string,
+  bool,
+  none,
+  result,
+} = require('./stdlib-types');
 
 const javascriptGlobals = new Set([
   'console', 'Math', 'JSON', 'Date', 'Object', 'Array', 'Number', 'String',
@@ -21,6 +30,19 @@ const javascriptGlobals = new Set([
 
 function isAny(type) {
   return !type || type.kind === 'any';
+}
+
+function isResultType(type) {
+  return type && type.kind === 'enum' && type.identity === 'nile::Result';
+}
+
+function resultArguments(type) {
+  return isResultType(type) ? type.typeArguments || [any, any] : [any, any];
+}
+
+function resultEnumOf(type) {
+  if (isResultType(type)) return type;
+  return type && type.kind === 'enumValue' && isResultType(type.enumType) ? type.enumType : null;
 }
 
 function unionOf(types) {
@@ -53,8 +75,12 @@ function sameType(left, right) {
   }
   if (left.kind === 'function') return left.parameters.length === right.parameters.length;
   if (['record', 'enum', 'class', 'instance', 'enumValue'].includes(left.kind)) {
-    return left.identity === right.identity
-      && (left.kind !== 'enumValue' || left.variant.name === right.variant.name);
+    if (left.identity !== right.identity) return false;
+    if (left.kind === 'enumValue' && left.variant.name !== right.variant.name) return false;
+    if (left.kind === 'enum' && isResultType(left) && isResultType(right)) {
+      return resultArguments(left).every((argument, index) => sameType(argument, resultArguments(right)[index]));
+    }
+    return true;
   }
   if (left.kind === 'typevar') return left.name === right.name;
   return true;
@@ -91,8 +117,14 @@ function compatible(actual, expected) {
   }
   if (expected.kind === 'union') return expected.members.some((member) => compatible(actual, member));
   if (actual.kind === 'none') return expected.kind === 'none';
-  if (expected.kind === 'enum' && actual.kind === 'enumValue') return actual.enumType === expected;
-  if (expected.kind === 'enum' && actual.kind === 'enum') return actual === expected;
+  if (expected.kind === 'enum' && ['enumValue', 'enum'].includes(actual.kind)) {
+    const actualEnum = actual.kind === 'enumValue' ? actual.enumType : actual;
+    if (actualEnum.identity !== expected.identity) return false;
+    if (isResultType(expected) && isResultType(actualEnum)) {
+      return resultArguments(actualEnum).every((argument, index) => compatible(argument, resultArguments(expected)[index]));
+    }
+    return true;
+  }
   if (expected.kind === 'record' && actual.kind === 'record') return actual === expected;
   if (expected.kind === 'instance' && actual.kind === 'instance') {
     return classIsOrExtends(actual.classType, expected.classType);
@@ -127,9 +159,12 @@ function displayType(type) {
   if (type.kind === 'union') return type.members.map(displayType).join(' | ');
   if (type.kind === 'object') return 'object';
   if (type.kind === 'function') return `function with ${type.parameters.length} parameter(s)`;
+  if (isResultType(type)) {
+    return `Result[${resultArguments(type).map(displayType).join(', ')}]`;
+  }
   if (type.kind === 'instance') return type.classType.name;
+  if (type.kind === 'enumValue') return isResultType(type.enumType) ? displayType(type.enumType) : type.enumType.name;
   if (type.kind === 'record' || type.kind === 'enum' || type.kind === 'class') return type.name;
-  if (type.kind === 'enumValue') return type.enumType.name;
   if (type.kind === 'typevar') return type.name;
   return type.kind;
 }
@@ -209,6 +244,7 @@ function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new
     if (node.name === 'string') return string;
     if (node.name === 'bool') return bool;
     if (node.name === 'none') return none;
+    if (node.name === 'Result') return result();
     if (aliases.has(node.name)) {
       if (resolving.has(node.name)) return any;
       const next = new Set(resolving);
@@ -230,6 +266,7 @@ function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new
     const args = node.arguments.map((argument) => typeFromSyntax(argument, aliases, genericNames, resolving, namedTypes, preserveGeneric));
     if (baseName === 'list') return { kind: 'list', item: args[0] || any };
     if (baseName === 'map') return { kind: 'map', key: args[0] || string, value: args[1] || any };
+    if (baseName === 'Result') return result(args[0] || any, args[1] || any);
     return any;
   }
   if (node.type === 'ObjectType') {
@@ -320,6 +357,11 @@ class Checker {
 
   declarePrelude() {
     const global = this.scopes[0];
+    const resultType = result();
+    this.namedTypes.set('Result', resultType);
+    global.set('Result', { type: resultType, builtin: true });
+    global.set('Ok', { resultVariant: 'Ok', builtin: true });
+    global.set('Err', { resultVariant: 'Err', builtin: true });
     for (const [name, signature] of Object.entries(stdlibTypes)) {
       const functionType = { kind: 'function', parameters: signature.parameters, result: signature.result };
       global.set(name, { type: functionType, signature, builtin: true });
@@ -712,6 +754,7 @@ class Checker {
         }
         const scope = this.currentScope();
         const symbol = scope.get(node.name) || { type: any, declaredType: null };
+        if (symbol.resultVariant) delete symbol.resultVariant;
         if (node.annotation) {
           symbol.declaredType = this.typeFor(node.annotation);
           symbol.type = symbol.declaredType;
@@ -810,7 +853,7 @@ class Checker {
           }
           if (item.pattern.type === 'WildcardPattern') hasCatchAll = true;
           if (item.pattern.type === 'VariantPattern') {
-            const variant = this.variantForPattern(item.pattern);
+            const variant = this.variantForPattern(item.pattern, matchedEnum);
             if (variant) {
               const variantKey = `${variant.enumType.identity}::${variant.name}`;
               if (handled.has(variantKey)) {
@@ -910,7 +953,11 @@ class Checker {
     }
   }
 
-  variantForPattern(pattern) {
+  variantForPattern(pattern, subjectType = null) {
+    const matchedEnum = resultEnumOf(subjectType);
+    if (matchedEnum && matchedEnum.variants.has(pattern.variantName)) {
+      return matchedEnum.variants.get(pattern.variantName);
+    }
     if (pattern.enumName && this.namedTypes.has(pattern.enumName)) {
       const type = this.namedTypes.get(pattern.enumName);
       if (type.kind === 'enum' && type.variants.has(pattern.variantName)) {
@@ -1017,7 +1064,7 @@ class Checker {
       );
     }
 
-    const actualTypes = args.map((argument) => this.infer(argument));
+    const actualTypes = callee.actualTypes || args.map((argument) => this.infer(argument));
     const inferred = new Map();
     if (signature && signature.generic) {
       for (let index = 0; index < Math.min(actualTypes.length, parameters.length); index++) {
@@ -1039,6 +1086,49 @@ class Checker {
     }
     const result = signature ? signature.result : functionType.result || any;
     return substituteType(result, inferred);
+  }
+
+  resultVariantCall(node, variantName, args) {
+    const actualTypes = args.map((argument) => this.infer(argument));
+    if (args.length !== 1) {
+      this.addProblem(
+        tokenOf(node.callee) || node.token,
+        `function '${variantName}' expects 1 argument(s) but got ${args.length}`,
+        'pass exactly one value to the Result variant',
+      );
+    }
+    const payload = actualTypes[0] || any;
+    const enumType = variantName === 'Ok' ? result(payload, any) : result(any, payload);
+    return {
+      kind: 'enumValue',
+      enumType,
+      variant: enumType.variants.get(variantName),
+      identity: enumType.identity,
+    };
+  }
+
+  inferResultHelper(node, symbol) {
+    const actualTypes = node.arguments.map((argument) => this.infer(argument));
+    this.checkCall(node, { ...symbol, actualTypes }, node.arguments);
+    const resultType = resultEnumOf(actualTypes[0]);
+    if (symbol.builtinName === 'unwrap') return resultType ? resultArguments(resultType)[0] : any;
+    if (symbol.builtinName === 'unwrap_or') {
+      const valueType = resultType ? resultArguments(resultType)[0] : any;
+      const fallback = actualTypes[1] || any;
+      if (!isAny(valueType) && !compatible(fallback, valueType)) {
+        this.addProblem(
+          tokenOf(node.arguments[1]) || node.token,
+          `argument 2 to 'unwrap_or' expected ${displayType(valueType)} but got ${displayType(fallback)}`,
+          'use a default value with the Result value type',
+        );
+      }
+      return valueType;
+    }
+    if (symbol.builtinName === 'attempt') {
+      const callback = actualTypes[0];
+      return result(callback && callback.kind === 'function' ? callback.result : any, string);
+    }
+    return any;
   }
 
   checkOperator(operator, left, right, token) {
@@ -1125,6 +1215,10 @@ class Checker {
             for (const argument of node.arguments) this.infer(argument);
             return any;
           }
+          if (symbol.resultVariant) return this.resultVariantCall(node, symbol.resultVariant, node.arguments);
+          if (symbol.builtin && ['unwrap', 'unwrap_or', 'attempt'].includes(node.callee.name)) {
+            return this.inferResultHelper(node, { ...symbol, builtinName: node.callee.name });
+          }
           if (symbol.type && symbol.type.kind === 'record') {
             return this.checkRecordConstructor(node, symbol.type);
           }
@@ -1143,6 +1237,9 @@ class Checker {
             ? node.callee.property.type === 'Literal' ? String(node.callee.property.value) : null
             : node.callee.property.name;
           if (node.callee.computed && node.callee.property.type !== 'Literal') this.infer(node.callee.property);
+          if (resultEnumOf(objectType) && ['Ok', 'Err'].includes(property)) {
+            return this.resultVariantCall(node, property, node.arguments);
+          }
           const member = this.resolveMember(objectType, property, node.callee.property.token);
           if (member.signature) return this.checkCall(node, member, node.arguments);
           if (member.type && member.type.kind === 'function') {
@@ -1176,6 +1273,42 @@ class Checker {
         return any;
       case 'AwaitExpression':
         return this.infer(node.argument);
+      case 'TryExpression': {
+        const actual = this.infer(node.argument);
+        const resultType = resultEnumOf(actual);
+        if (!resultType) {
+          if (!isAny(actual)) {
+            this.addProblem(
+              node.token,
+              `postfix '?' requires a Result value but got ${displayType(actual)}`,
+              'use ? only with a Result expression',
+            );
+          }
+          return any;
+        }
+        const enclosing = this.returnTypes[this.returnTypes.length - 1];
+        if (enclosing && !isAny(enclosing)) {
+          const enclosingResult = resultEnumOf(enclosing);
+          if (!enclosingResult) {
+            this.addProblem(
+              node.token,
+              "postfix '?' requires the enclosing function to return Result",
+              'change the function return annotation to Result[value, error] or remove ?',
+            );
+          } else {
+            const errorType = resultArguments(resultType)[1];
+            const expectedError = resultArguments(enclosingResult)[1];
+            if (!compatible(errorType, expectedError)) {
+              this.addProblem(
+                node.token,
+                `postfix '?' error type expected ${displayType(expectedError)} but got ${displayType(errorType)}`,
+                'use a Result with a compatible error type or change the function return annotation',
+              );
+            }
+          }
+        }
+        return resultArguments(resultType)[0];
+      }
       case 'UnaryExpression': {
         const argument = this.infer(node.argument);
         if (node.operator === 'not') return bool;

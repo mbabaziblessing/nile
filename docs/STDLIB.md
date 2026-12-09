@@ -43,6 +43,22 @@ Define `double` and other callback functions with `fn name(item): ...`.
 The `==` operator still compares lists, objects, records and enum values by
 identity. Use `equals(a, b)` when their contents should be compared.
 
+## Results
+
+`Result[T, E]` is a built-in enum with `Ok(value)` and `Err(error)` variants.
+Both variants print with their field names and work with `match` and `equals`.
+
+| Signature | Description | Example |
+|---|---|---|
+| `is_ok(result)` | Reports whether a Result is `Ok`. | `print(is_ok(Ok(5)))` |
+| `is_err(result)` | Reports whether a Result is `Err`. | `print(is_err(Err("failed")))` |
+| `unwrap(result)` | Returns the `Ok` value, or throws a Nile error showing the `Err` value. | `value = unwrap(Ok(5))` |
+| `unwrap_or(result, default)` | Returns the `Ok` value or the supplied default. | `value = unwrap_or(Err("failed"), 0)` |
+| `attempt(fn, args...)` | Calls a function and returns `Ok(value)` or `Err(message)` if it throws. For async functions it returns a promise resolving to a Result. | `reply = await attempt(read_file_async, "notes.txt")` |
+
+Use postfix `?` inside a function to return an `Err` immediately or extract an
+`Ok` value. See [TYPES.md](./TYPES.md) for examples and checking behavior.
+
 ## Math
 
 | Signature | Description | Example |

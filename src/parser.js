@@ -31,6 +31,7 @@ AST node shapes:
   ExpressionStatement: { type: 'ExpressionStatement', expression }
   BinaryExpression: { type: 'BinaryExpression', operator, left, right }
   UnaryExpression: { type: 'UnaryExpression', operator, argument }
+  TryExpression: { type: 'TryExpression', argument, token }
   AwaitExpression: { type: 'AwaitExpression', argument }
   NewExpression: { type: 'NewExpression', callee, arguments }
   SuperExpression: { type: 'SuperExpression', token }
@@ -59,6 +60,19 @@ class Parser {
     this.enums = new Map();
     this.variantOwners = new Map();
     this.dataNames = new Set();
+    this.functionDepth = 0;
+    const resultVariants = [
+      { name: 'Ok', fields: [{ name: 'value' }] },
+      { name: 'Err', fields: [{ name: 'error' }] },
+    ];
+    this.enums.set('Result', { name: 'Result', variants: resultVariants });
+    for (const variant of resultVariants) {
+      this.variantOwners.set(variant.name, {
+        enumName: 'Result',
+        ownerId: 'builtin:Result',
+        variant,
+      });
+    }
     for (const info of options.enums || []) {
       const imported = { name: info.enumName, variants: info.variants };
       this.enums.set(info.localName, imported);
@@ -104,6 +118,8 @@ class Parser {
     if (/duplicate field/i.test(message)) tip = 'give each field a unique name';
     if (/expected a type|type expression/i.test(message)) tip = 'add a type name such as number, string or a declared type';
     if (/expected '\]'|close generic/i.test(message)) tip = "add a closing ']' to finish the type";
+    if (/can only be used inside a function/i.test(message)) tip = 'return the Result from a function or move ? inside one';
+    if (/postfix.*followed by an expression/i.test(message)) tip = 'put ? directly after the Result expression';
     if (/annotated variable/i.test(message)) tip = "add '= value' after the variable type";
     if (/self parameter must not have/i.test(message)) tip = "leave 'self' unannotated";
     throw diagnostic(at.line, at.column, message, this.source, tip);
@@ -272,11 +288,15 @@ class Parser {
   parseTypeAlias() {
     const declarationToken = this.advance();
     const nameToken = this.advance();
+    if (this.dataNames.has(nameToken.value) || this.enums.has(nameToken.value)) {
+      this.error(nameToken, `duplicate type or enum name '${nameToken.value}'`);
+    }
     this.advance();
     const value = this.parseTypeExpression();
     if (!['NEWLINE', 'DEDENT', 'EOF'].includes(this.current().type)) {
       this.error(this.current(), 'unexpected token after the type alias');
     }
+    this.dataNames.add(nameToken.value);
     return { type: 'TypeAliasDeclaration', name: nameToken.value, value, token: declarationToken };
   }
 
@@ -694,6 +714,13 @@ class Parser {
     }
     const returnType = this.match('OPERATOR', '->') ? this.parseTypeExpression() : null;
     if (!this.match('COLON')) this.error(this.current(), "expected ':' after the function header");
+    this.functionDepth++;
+    let body;
+    try {
+      body = this.parseBlock();
+    } finally {
+      this.functionDepth--;
+    }
     return {
       type: 'FunctionDeclaration',
       name: name.value,
@@ -703,7 +730,7 @@ class Parser {
       returnType,
       typeParameters,
       async: isAsync,
-      body: this.parseBlock(),
+      body,
       token: name,
     };
   }
@@ -844,7 +871,17 @@ class Parser {
     }
     if (this.current().type === 'IDENTIFIER' && this.current().value === 'await') {
       const token = this.advance();
-      return { type: 'AwaitExpression', argument: this.parseUnary(), token };
+      let argument = this.parseUnary();
+      const postfixTokens = [];
+      while (argument.type === 'TryExpression') {
+        postfixTokens.push(argument.token);
+        argument = argument.argument;
+      }
+      let expression = { type: 'AwaitExpression', argument, token };
+      for (const postfixToken of postfixTokens.reverse()) {
+        expression = { type: 'TryExpression', argument: expression, token: postfixToken };
+      }
+      return expression;
     }
     return this.parsePostfix();
   }
@@ -924,11 +961,29 @@ class Parser {
           computed: false,
           token: property,
         };
+      } else if (this.match('OPERATOR', '?')) {
+        const token = this.tokens[this.index - 1];
+        if (this.functionDepth === 0) this.error(token, "'?' can only be used inside a function");
+        const next = this.current();
+        if (next && next.line === token.line && this.isExpressionStart(next)) {
+          this.error(token, "postfix '?' cannot be followed by an expression");
+        }
+        expression = { type: 'TryExpression', argument: expression, token };
       } else {
         break;
       }
     }
+
     return expression;
+  }
+
+  isExpressionStart(token) {
+    return token.type === 'IDENTIFIER'
+      || token.type === 'NUMBER'
+      || token.type === 'STRING'
+      || token.type === 'INTERPOLATION_START'
+      || ['LPAREN', 'LBRACKET', 'LBRACE'].includes(token.type)
+      || token.type === 'KEYWORD' && ['true', 'false', 'none', 'new'].includes(token.value);
   }
 
   parsePrimary() {

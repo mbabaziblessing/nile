@@ -56,7 +56,7 @@
     },
     {
       "name": "storage.type.builtin.nile",
-      "match": "(?<=:|\\||\\[|,|\\(|>)\\s*(?:number|string|bool|none|any)\\b"
+      "match": "(?<=:|\\||\\[|,|\\(|>)\\s*(?:number|string|bool|none|any|Result)\\b"
     },
     {
       "name": "string.quoted.double.nile",
@@ -134,7 +134,7 @@
     },
     {
       "name": "support.function.builtin.nile",
-      "match": "\\b(?:upper|lower|trim|split|join|replace|starts_with|ends_with|sorted|reverse|sum|min|max|first|last|unique|map|filter|find|values|equals|abs|round|floor|ceil|sqrt|pow|random|random_int|now|today|sleep|from_json|to_json|read_file|write_file|append_file|file_exists|list_files|make_folder|delete_file|print|len|range|str|num|keys|get|post)\\b(?=\\s*\\()"
+      "match": "\\b(?:upper|lower|trim|split|join|replace|starts_with|ends_with|sorted|reverse|sum|min|max|first|last|unique|map|filter|find|values|equals|is_ok|is_err|unwrap|unwrap_or|attempt|abs|round|floor|ceil|sqrt|pow|random|random_int|now|today|sleep|from_json|to_json|read_file|write_file|append_file|file_exists|list_files|make_folder|delete_file|print|len|range|str|num|keys|get|post)\\b(?=\\s*\\()"
     },
     {
       "name": "keyword.control.nile",

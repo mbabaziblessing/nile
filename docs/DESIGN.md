@@ -10,7 +10,7 @@ Nile cannot run Python and TypeScript code side by side. What it can do is take 
 | **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
 | **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in (implemented in 0.6). Classes with methods and single inheritance (implemented in 0.7). |
 | **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. The gradual checker, including records, enums, classes, imported Nile modules, generic inference and none-narrowing, is implemented in 0.8. |
-| **Rust** | `enum` with data and `match` (pattern matching), plus `Option` and `Result` for errors instead of surprise exceptions. |
+| **Rust** | `enum` with data and `match` (pattern matching), plus `Result` for errors instead of surprise exceptions. |
 | **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
 
 ## Principles
@@ -92,6 +92,12 @@ short-circuit expressions.
 
 Remaining type-checking work includes match guards, nested patterns, more
 complete flow analysis, and type information for Node/npm package APIs.
+
+`Result[T, E]`, its `Ok(value)` and `Err(error)` variants, the Result helpers,
+and postfix `?` propagation are implemented in 0.9 step A. `Option` is
+represented by `T?` and `none`; it is not a separate enum. Lambdas are not part
+of the language yet. The `?` operator is available only inside functions and
+returns the original `Err` value from the enclosing function.
 
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile run --check`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`

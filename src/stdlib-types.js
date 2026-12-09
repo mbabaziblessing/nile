@@ -18,6 +18,27 @@ function functionType(parameters, result = any) {
   return { kind: 'function', parameters, result };
 }
 
+function result(value = any, error = any) {
+  const type = {
+    kind: 'enum',
+    name: 'Result',
+    identity: 'nile::Result',
+    typeArguments: [value, error],
+    variants: new Map(),
+  };
+  type.variants.set('Ok', {
+    name: 'Ok',
+    fields: [{ name: 'value', type: value, hasDefault: false }],
+    enumType: type,
+  });
+  type.variants.set('Err', {
+    name: 'Err',
+    fields: [{ name: 'error', type: error, hasDefault: false }],
+    enumType: type,
+  });
+  return type;
+}
+
 function signature(parameters, result, minArgs = parameters.length, maxArgs = parameters.length) {
   return { parameters, result, minArgs, maxArgs };
 }
@@ -52,6 +73,11 @@ const stdlibTypes = Object.freeze({
   filter: signature([list(any), functionType([any])], list(any)),
   find: signature([list(any), functionType([any])], any),
   equals: signature([any, any], bool),
+  is_ok: signature([result()], bool),
+  is_err: signature([result()], bool),
+  unwrap: signature([result()], any),
+  unwrap_or: signature([result(), any], any),
+  attempt: signature([any, any], result(any, string), 1, Infinity),
   abs: signature([number], number),
   round: signature([number], number),
   floor: signature([number], number),
@@ -78,4 +104,16 @@ const stdlibValues = Object.freeze({
   PI: number,
 });
 
-module.exports = { stdlibTypes, stdlibValues, any, number, string, bool, none, list, object, functionType };
+module.exports = {
+  stdlibTypes,
+  stdlibValues,
+  any,
+  number,
+  string,
+  bool,
+  none,
+  list,
+  object,
+  functionType,
+  result,
+};

@@ -1,0 +1,13 @@
+async fn load_number(text: string) -> number:
+    return num(text)
+
+async fn main():
+    result: Result[number, string] = await attempt(load_number, "21")
+    match result:
+        Ok(value):
+            print("async={value}")
+        Err(error):
+            print("error={error}")
+    print("fallback={unwrap_or(Err('missing'), 7)}")
+
+await main()

@@ -28,14 +28,25 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 
 ## Type checking
 
-Nile 0.8 includes optional annotations and gradual static checking:
+Nile supports optional annotations, gradual static checking, and Result-based
+error handling:
 
 ```nile
-fn add(a: number, b: number) -> number:
-    return a + b
+fn parse_number(text: string) -> Result[number, string]:
+    value = num(text)
+    if value != value:
+        return Err("not a number")
+    return Ok(value)
 
-total: number = add(2, 3)
-print(total)
+fn increment(text: string) -> Result[number, string]:
+    value = parse_number(text)?
+    return Ok(value + 1)
+
+match increment("41"):
+    Ok(value):
+        print(value)
+    Err(message):
+        print(message)
 ```
 
 Check a file without running it:
@@ -51,6 +62,7 @@ nile check hello.nile
 - Classes with `init`, methods, inheritance, and `super`
 - Record types with defaults and optional type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
+- Built-in `Result[T, E]`, `Ok`/`Err`, Result helpers, and postfix `?` error propagation
 - Gradual type checking with `nile check`, `nile check --json`, and `nile run --check`
 - Optional type annotations and square-bracket generic syntax
 - Async/await and HTTP helpers
@@ -97,8 +109,9 @@ print(describe(Shape.Circle(2)))
 
 Use `equals(a, b)` to compare lists, objects, records and enum values by
 content; `==` compares those values by identity. `nile check` verifies known
-record, enum and class signatures, imported Nile modules, and supported
-none-narrowing. Match guards and nested patterns are not supported yet.
+record, enum and class signatures, imported Nile modules, Result handling,
+generic inference, and supported none-narrowing. Match guards and nested
+patterns are not supported yet.
 
 ## Documentation
 
