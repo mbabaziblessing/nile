@@ -5,9 +5,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { compileFile } = require('../src/compiler');
 const packageVersion = require('../package.json').version;
+const { spawnSyncNoColor } = require('../test-support/child-process');
 
 const cliPath = path.join(__dirname, '../src/cli.js');
 
@@ -107,7 +107,7 @@ test('missing packages name the importer and suggest npm install', (t) => {
   const root = makeProject(t, {
     'main.nile': 'import absent from "not-installed-nile-package"',
   });
-  const run = spawnSync(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
+  const run = spawnSyncNoColor(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
   const output = run.stdout + run.stderr;
   assert.strictEqual(run.status, 1);
   assert.match(output, /not-installed-nile-package/);
@@ -122,7 +122,7 @@ test('missing named exports show the requested name and importer', (t) => {
     'node_modules/fake-common/package.json': '{"name":"fake-common","version":"1.0.0","main":"index.js"}',
     'node_modules/fake-common/index.js': 'module.exports = { present: true };',
   });
-  const run = spawnSync(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
+  const run = spawnSyncNoColor(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
   const output = run.stdout + run.stderr;
   assert.strictEqual(run.status, 1);
   assert.match(output, /named export 'absent' was not found/);
@@ -196,11 +196,11 @@ test('build emits a standalone JavaScript bundle containing imported modules', (
     'helpers.nile': 'fn greet(name):\n    return "Hello {name}"',
   });
   const mainFile = path.join(root, 'main.nile');
-  const build = spawnSync(process.execPath, [cliPath, 'build', mainFile], { encoding: 'utf8' });
+  const build = spawnSyncNoColor(process.execPath, [cliPath, 'build', mainFile], { encoding: 'utf8' });
   assert.strictEqual(build.status, 0, build.stderr);
   const outputFile = path.join(root, 'main.js');
   assert.ok(fs.existsSync(outputFile));
-  const run = spawnSync(process.execPath, [outputFile], { encoding: 'utf8' });
+  const run = spawnSyncNoColor(process.execPath, [outputFile], { encoding: 'utf8' });
   assert.strictEqual(run.status, 0, run.stderr);
   assert.strictEqual(run.stdout.trim(), 'Hello Build');
 });
@@ -212,19 +212,19 @@ test('built bundles load npm packages installed beside the output file', (t) => 
     'node_modules/fake-build-package/index.js': "exports.message = 'built package';",
   });
   const mainFile = path.join(root, 'main.nile');
-  const build = spawnSync(process.execPath, [cliPath, 'build', mainFile], { encoding: 'utf8' });
+  const build = spawnSyncNoColor(process.execPath, [cliPath, 'build', mainFile], { encoding: 'utf8' });
   assert.strictEqual(build.status, 0, build.stderr);
-  const run = spawnSync(process.execPath, [path.join(root, 'main.js')], { encoding: 'utf8' });
+  const run = spawnSyncNoColor(process.execPath, [path.join(root, 'main.js')], { encoding: 'utf8' });
   assert.strictEqual(run.status, 0, run.stderr);
   assert.strictEqual(run.stdout.trim(), 'built package');
 });
 
 test('CLI version and help show package version and usage', () => {
-  const versionResult = spawnSync(process.execPath, [cliPath, '--version'], { encoding: 'utf8' });
+  const versionResult = spawnSyncNoColor(process.execPath, [cliPath, '--version'], { encoding: 'utf8' });
   assert.strictEqual(versionResult.status, 0);
   assert.strictEqual(versionResult.stdout.trim(), `Nile ${packageVersion}`);
 
-  const help = spawnSync(process.execPath, [cliPath, '--help'], { encoding: 'utf8' });
+  const help = spawnSyncNoColor(process.execPath, [cliPath, '--help'], { encoding: 'utf8' });
   assert.strictEqual(help.status, 0);
   assert.ok(help.stdout.includes(`Nile ${packageVersion}`));
   assert.match(help.stdout, /Usage:/);

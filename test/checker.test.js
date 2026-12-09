@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnSyncNoColor } = require('../test-support/child-process');
 const { checkSource, checkFile } = require('../src/checker');
 const { stdlibTypes } = require('../src/stdlib-types');
 
@@ -97,14 +97,33 @@ test('operator checking accepts supported combinations and diagnoses incompatibl
 
 test('unknown names report close suggestions and allow built-ins, imports and JavaScript globals', () => {
   const found = fixtureProblems('unknown-swapped.nile');
-  assert.match(found[0], /unknown name 'cuont'; did you mean 'count'\?/);
+  assert.match(found[0], /unknown name 'cuont'/);
   const typo = fixtureProblems('unknown-typo.nile');
-  assert.match(typo[0], /unknown name 'prit'; did you mean 'print'\?/);
+  assert.match(typo[0], /unknown name 'prit'/);
   const valid = 'import path from "node:path"\n'
     + 'import express from "express"\n'
     + 'print(path.basename("a/b.txt"), Math.PI, JSON.stringify({ok: true}), URL)\n'
     + 'value = upper("nile")';
   assert.deepStrictEqual(problems(valid), []);
+});
+
+test('unknown-name diagnostics put suggestions in the tip and format source on following lines', () => {
+  const suggested = fixtureDiagnostics('unknown-swapped.nile').find((problem) => problem.message.includes('cuont'));
+  assert.strictEqual(
+    suggested.formatted,
+    "Line 2, column 7: unknown name 'cuont'\n"
+      + '    print(cuont)\n'
+      + '          ^\n'
+      + "Tip: did you mean 'count'?",
+  );
+  const unsuggested = fixtureDiagnostics('unknown-no-suggestion.nile')[0];
+  assert.strictEqual(
+    unsuggested.formatted,
+    "Line 1, column 7: unknown name 'absolutely_missing_name'\n"
+      + '    print(absolutely_missing_name)\n'
+      + '          ^\n'
+      + 'Tip: define the name or check its spelling',
+  );
 });
 
 test('standard-library signatures cover every documented function and validate calls', () => {
@@ -140,7 +159,9 @@ test('record constructors check counts and field types; known records reject unk
   assert.ok(found.some((message) => /expects 2 argument\(s\) but got 1/.test(message)));
   assert.ok(found.some((message) => /expects 2 argument\(s\) but got 3/.test(message)));
   assert.ok(found.some((message) => /argument 2 to 'User' expected number but got string/.test(message)));
-  assert.ok(found.some((message) => /has no field 'agge'; did you mean 'age'\?/.test(message)));
+  assert.ok(found.some((message) => /has no field 'agge'/.test(message)));
+  const typo = fixtureDiagnostics('record-errors.nile').find((problem) => problem.message.includes("'agge'"));
+  assert.match(typo.formatted, /Tip: did you mean 'age'\?/);
   assert.deepStrictEqual(problems(
     'type User:\n    name: string\n    age: number = 18\nu = User("Ann")\nprint(u.age)',
   ), []);
@@ -177,7 +198,9 @@ test('classes check constructors, methods, inherited members and annotated param
   assert.ok(found.some((message) => /function 'Dog.init' expects 1 argument\(s\) but got 0/.test(message)));
   assert.ok(found.some((message) => /argument 1 to 'Dog.speak' expected number but got string/.test(message)));
   assert.ok(found.some((message) => /function 'Dog.speak' expects 1 argument\(s\) but got 0/.test(message)));
-  assert.ok(found.some((message) => /class 'Dog' has no member 'agge'; did you mean 'age'\?/.test(message)));
+  assert.ok(found.some((message) => /class 'Dog' has no member 'agge'/.test(message)));
+  const typo = fixtureDiagnostics('class-errors.nile').find((problem) => problem.message.includes("'agge'"));
+  assert.match(typo.formatted, /Tip: did you mean 'age'\?/);
   assert.ok(found.some((message) => /operator '\+' needs two numbers, two strings, or two lists; got number and string/.test(message)));
   assert.deepStrictEqual(problems(
     'class Parent:\n'
@@ -262,7 +285,7 @@ test('generic calls infer type parameters from argument types', () => {
 
 test('check --json emits only shaped diagnostics and preserves user-entered paths', () => {
   const relativeFile = path.relative(repositoryRoot, path.join(errorFixtures, 'imports', 'main.nile'));
-  const result = spawnSync(process.execPath, [cliPath, 'check', '--json', relativeFile], {
+  const result = spawnSyncNoColor(process.execPath, [cliPath, 'check', '--json', relativeFile], {
     cwd: repositoryRoot,
     encoding: 'utf8',
   });
@@ -274,13 +297,13 @@ test('check --json emits only shaped diagnostics and preserves user-entered path
   for (const diagnostic of diagnostics) {
     assert.deepStrictEqual(Object.keys(diagnostic), ['file', 'line', 'column', 'message', 'tip']);
   }
-  const textResult = spawnSync(process.execPath, [cliPath, 'check', relativeFile], {
+  const textResult = spawnSyncNoColor(process.execPath, [cliPath, 'check', relativeFile], {
     cwd: repositoryRoot,
     encoding: 'utf8',
   });
   assert.strictEqual(textResult.status, 1);
   assert.match(textResult.stderr, /Found \d+ problems? in 2 files\./);
-  const clean = spawnSync(process.execPath, [cliPath, 'check', '--json', 'examples/checked/main.nile'], {
+  const clean = spawnSyncNoColor(process.execPath, [cliPath, 'check', '--json', 'examples/checked/main.nile'], {
     cwd: repositoryRoot,
     encoding: 'utf8',
   });
@@ -302,7 +325,7 @@ test('every example passes nile check without running the program', () => {
   assert.ok(files.length > 0);
   for (const file of files) {
     const relative = path.relative(repositoryRoot, file);
-    const result = spawnSync(process.execPath, [cliPath, 'check', relative], {
+    const result = spawnSyncNoColor(process.execPath, [cliPath, 'check', relative], {
       cwd: repositoryRoot,
       encoding: 'utf8',
     });
@@ -315,7 +338,7 @@ test('checked examples run with their saved output', () => {
   for (const name of ['main', 'bare']) {
     const example = path.join(repositoryRoot, 'examples', 'checked', `${name}.nile`);
     const expected = fs.readFileSync(path.join(__dirname, 'expected', 'checked', `${name}.out`), 'utf8');
-    const result = spawnSync(process.execPath, [cliPath, 'run', example], {
+    const result = spawnSyncNoColor(process.execPath, [cliPath, 'run', example], {
       cwd: repositoryRoot,
       encoding: 'utf8',
     });
@@ -326,19 +349,19 @@ test('checked examples run with their saved output', () => {
 
 test('CLI check and run --check use exit codes and run only after a clean check', () => {
   const invalidFile = path.join(errorFixtures, 'core-errors.nile');
-  const check = spawnSync(process.execPath, [cliPath, 'check', invalidFile], { encoding: 'utf8' });
+  const check = spawnSyncNoColor(process.execPath, [cliPath, 'check', invalidFile], { encoding: 'utf8' });
   assert.strictEqual(check.status, 1);
   assert.match(check.stderr, /expected number but got string/);
   assert.match(check.stderr, /Found \d+ problems? in 1 file\./);
 
-  const run = spawnSync(process.execPath, [cliPath, 'run', '--check', invalidFile], { encoding: 'utf8' });
+  const run = spawnSyncNoColor(process.execPath, [cliPath, 'run', '--check', invalidFile], { encoding: 'utf8' });
   assert.strictEqual(run.status, 1);
 
   const validFile = path.join(repositoryRoot, 'examples', 'hello.nile');
-  const validCheck = spawnSync(process.execPath, [cliPath, 'check', validFile], { encoding: 'utf8' });
+  const validCheck = spawnSyncNoColor(process.execPath, [cliPath, 'check', validFile], { encoding: 'utf8' });
   assert.strictEqual(validCheck.status, 0);
   assert.match(validCheck.stdout, /No problems found\./);
-  const validRun = spawnSync(process.execPath, [cliPath, 'run', '--check', validFile], { encoding: 'utf8' });
+  const validRun = spawnSyncNoColor(process.execPath, [cliPath, 'run', '--check', validFile], { encoding: 'utf8' });
   assert.strictEqual(validRun.status, 0);
   assert.match(validRun.stdout, /No problems found\./);
 });

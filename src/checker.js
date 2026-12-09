@@ -672,10 +672,8 @@ class Checker {
 
   unknown(name, token) {
     const suggestion = this.suggest(name);
-    const message = suggestion
-      ? `unknown name '${name}'; did you mean '${suggestion}'?`
-      : `unknown name '${name}'`;
-    this.addProblem(token, message, 'define the name or check its spelling');
+    const tip = suggestion ? `did you mean '${suggestion}'?` : 'define the name or check its spelling';
+    this.addProblem(token, `unknown name '${name}'`, tip);
   }
 
   check(ast) {
@@ -944,10 +942,8 @@ class Checker {
       const variant = objectType.variants.get(property);
       if (variant) return this.variantSymbol(variant);
       const suggestion = this.suggestFrom(property, objectType.variants.keys());
-      const message = suggestion
-        ? `unknown variant '${property}' for enum '${objectType.name}'; did you mean '${suggestion}'?`
-        : `unknown variant '${property}' for enum '${objectType.name}'`;
-      this.addProblem(token, message, 'use a variant declared by this enum');
+      const tip = suggestion ? `did you mean '${suggestion}'?` : 'use a variant declared by this enum';
+      this.addProblem(token, `unknown variant '${property}' for enum '${objectType.name}'`, tip);
       return { type: any };
     }
     if (objectType.kind === 'object'
@@ -957,10 +953,8 @@ class Checker {
     if (objectType.kind === 'record') {
       if (objectType.fields.has(property)) return { type: objectType.fields.get(property).type };
       const suggestion = this.suggestFrom(property, objectType.fields.keys());
-      const message = suggestion
-        ? `record '${objectType.name}' has no field '${property}'; did you mean '${suggestion}'?`
-        : `record '${objectType.name}' has no field '${property}'`;
-      this.addProblem(token, message, 'use a field declared on this record');
+      const tip = suggestion ? `did you mean '${suggestion}'?` : 'use a field declared on this record';
+      this.addProblem(token, `record '${objectType.name}' has no field '${property}'`, tip);
       return { type: any };
     }
     if (objectType.kind === 'instance') {
@@ -972,10 +966,10 @@ class Checker {
         for (const name of current.methods.keys()) names.add(name);
       }
       const suggestion = this.suggestFrom(property, names);
-      const message = suggestion
-        ? `class '${objectType.classType.name}' has no member '${property}'; did you mean '${suggestion}'?`
-        : `class '${objectType.classType.name}' has no member '${property}'`;
-      this.addProblem(token, message, 'use a field or method declared on this class or a parent');
+      const tip = suggestion
+        ? `did you mean '${suggestion}'?`
+        : 'use a field or method declared on this class or a parent';
+      this.addProblem(token, `class '${objectType.classType.name}' has no member '${property}'`, tip);
       return { type: any };
     }
     if (objectType.kind === 'map') return { type: objectType.value };

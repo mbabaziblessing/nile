@@ -26,6 +26,24 @@ nile run hello.nile
 
 Build a standalone JavaScript bundle with `nile build hello.nile`.
 
+## Type checking
+
+Nile 0.8 includes optional annotations and gradual static checking:
+
+```nile
+fn add(a: number, b: number) -> number:
+    return a + b
+
+total: number = add(2, 3)
+print(total)
+```
+
+Check a file without running it:
+
+```sh
+nile check hello.nile
+```
+
 ## Features
 
 - Indentation-based syntax with variables, functions, loops and conditionals

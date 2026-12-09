@@ -14,15 +14,15 @@ class NileDiagnostic extends Error {
 function formatDiagnostic(line, column, message, source, tip) {
   const safeLine = Number.isInteger(line) ? line : 1;
   const safeColumn = Number.isInteger(column) && column > 0 ? column : 1;
-  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
-  const sourceLine = lines[safeLine - 1] || '';
+  const sourceLines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  const sourceLine = sourceLines[safeLine - 1] || '';
   const shownColumn = Math.min(safeColumn, sourceLine.length + 1);
   const caret = ' '.repeat(Math.max(0, shownColumn - 1)) + '^';
 
-  let text = `Line ${safeLine}, column ${safeColumn}: ${message}`;
-  if (sourceLine) text += `\n    ${sourceLine}\n    ${caret}`;
-  if (tip) text += `\nTip: ${tip}`;
-  return text;
+  const diagnosticLines = [`Line ${safeLine}, column ${safeColumn}: ${message}`];
+  if (sourceLine) diagnosticLines.push(`    ${sourceLine}`, `    ${caret}`);
+  if (tip) diagnosticLines.push(`Tip: ${tip}`);
+  return diagnosticLines.join('\n');
 }
 
 function diagnostic(line, column, message, source, tip) {

@@ -5,9 +5,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const { compile, compileFile } = require('../src/compiler');
 const { parse } = require('../src/parser');
+const { spawnSyncNoColor } = require('../test-support/child-process');
 
 const cliPath = path.join(__dirname, '../src/cli.js');
 
@@ -44,7 +44,7 @@ function makeProject(t, files) {
 
 function runCliError(t, source) {
   const root = makeProject(t, { 'main.nile': source });
-  return spawnSync(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
+  return spawnSyncNoColor(process.execPath, [cliPath, 'run', path.join(root, 'main.nile')], { encoding: 'utf8' });
 }
 
 test('parses contextual type, enum and match statements without reserving their names', () => {
