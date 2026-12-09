@@ -31,9 +31,9 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 - Indentation-based syntax with variables, functions, loops and conditionals
 - Lists, objects, string interpolation, and `and`, `or`, `not`, `in`, and `not in`
 - Classes with `init`, methods, inheritance, and `super`
-- Record types with defaults and optional (currently unchecked) type annotations
+- Record types with defaults and optional type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
-- Gradual type checking with `nile check` and `nile run --check`
+- Gradual type checking with `nile check`, `nile check --json`, and `nile run --check`
 - Optional type annotations and square-bracket generic syntax
 - Async/await and HTTP helpers
 - Nile-file imports, Node built-ins, and npm package imports
@@ -78,8 +78,9 @@ print(describe(Shape.Circle(2)))
 ```
 
 Use `equals(a, b)` to compare lists, objects, records and enum values by
-content; `==` compares those values by identity. Match guards, nested patterns
-and exhaustiveness checking are not included in 0.7.
+content; `==` compares those values by identity. `nile check` verifies known
+record, enum and class signatures, imported Nile modules, and supported
+none-narrowing. Match guards and nested patterns are not supported yet.
 
 ## Documentation
 
@@ -89,7 +90,8 @@ and exhaustiveness checking are not included in 0.7.
 - [Roadmap](https://github.com/mbabaziblessing/nile/blob/main/docs/ROADMAP.md)
 - [Changelog](https://github.com/mbabaziblessing/nile/blob/main/CHANGELOG.md)
 
-Run `nile check hello.nile` to check a program without executing it, or use
+Run `nile check hello.nile` to check a program without executing it, use
+`nile check --json hello.nile` for editor-friendly diagnostics, or use
 `nile run --check hello.nile` to check before running.
 
 ## VS Code extension

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Extended the gradual checker with record, enum, match and class signatures, imported Nile-module analysis, generic inference and none-narrowing.
+- Added Damerau-Levenshtein name suggestions, importer-relative diagnostics and `nile check --json`.
+- Added valid checked examples and a full `nile check` reference in docs/TYPES.md.
 - Added the gradual core type checker and the `nile check` / `nile run --check` commands.
 - Added parsed, erased type annotations, type aliases, union/optional/object/function types and square-bracket generics.
 - Added a VS Code extension for Nile syntax highlighting, indentation and snippets.

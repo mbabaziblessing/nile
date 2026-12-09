@@ -9,7 +9,7 @@ Nile cannot run Python and TypeScript code side by side. What it can do is take 
 |---|---|
 | **Python** | Clean, indentation-based syntax with no semicolons or braces. Readable keywords (`and`, `or`, `not`, `in`). Built-in `range`, list and object comprehensions, slicing. String interpolation (done in 0.4). |
 | **JavaScript** | Runs everywhere JavaScript runs. `async` / `await`. JSON-style objects and lists. Import any npm package and Node built-in (implemented in 0.6). Classes with methods and single inheritance (implemented in 0.7). |
-| **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. The gradual core checker is implemented in 0.8 step B1; records, enums, classes and import analysis follow in B2. |
+| **TypeScript** | Optional type annotations, record types, `type` aliases, generics, and `nile check`, which finds mistakes before the program runs. The gradual checker, including records, enums, classes, imported Nile modules, generic inference and none-narrowing, is implemented in 0.8. |
 | **Rust** | `enum` with data and `match` (pattern matching), plus `Option` and `Result` for errors instead of surprise exceptions. |
 | **Go** | One tool for everything (`nile run`, `build`, `test`, `fmt`, `check`). Built-in test runner. Simple concurrency with `spawn`. Fast, simple builds. |
 
@@ -83,11 +83,15 @@ type aliases, and type expressions were added to the AST and erased from
 generated JavaScript. Generic arguments and generic function parameters use
 square brackets: `list[number]` and `fn first[T](items: list[T]) -> T:`.
 
-In 0.8 step B1, `nile check` adds gradual checking for core expressions,
-annotated variables, function calls and returns, operators, standard-library
-signatures and unknown names. Unannotated values and external imports are
-`any`; `T?` is accepted where `T` is expected because none-narrowing is not
-implemented yet. Record, enum, class and import analysis is B2.
+Milestone 0.8 is complete: `nile check` adds gradual checking for annotated
+variables, functions, standard-library calls, operators, unknown names,
+records, enums, matches, classes and imported Nile modules. Unannotated values
+and Node/npm imports are `any`. Generic calls infer type parameters from
+arguments, and optional values are narrowed in supported `none` checks and
+short-circuit expressions.
+
+Remaining type-checking work includes match guards, nested patterns, more
+complete flow analysis, and type information for Node/npm package APIs.
 
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile run --check`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`

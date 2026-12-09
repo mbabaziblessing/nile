@@ -1,0 +1,9 @@
+type User:
+    name: string
+    age: number
+
+User("Ann")
+User("Ann", "old")
+User("Ann", 20, true)
+user = User("Ann", 20)
+print(user.agge)

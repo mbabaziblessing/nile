@@ -6,6 +6,7 @@ class NileDiagnostic extends Error {
     this.name = 'NileDiagnostic';
     this.line = line;
     this.column = column;
+    this.diagnosticMessage = message;
     this.tip = tip;
   }
 }

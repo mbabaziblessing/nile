@@ -1,0 +1,6 @@
+enum Shape:
+    Circle(radius: number)
+
+match Shape.Circle(1):
+    Triangle:
+        print(0)

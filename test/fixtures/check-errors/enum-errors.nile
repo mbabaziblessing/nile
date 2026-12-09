@@ -1,0 +1,14 @@
+enum Shape:
+    Circle(radius: number)
+    Empty
+
+Circle("wide")
+Circle()
+
+enum Reply:
+    Name(value: string)
+
+reply = Name("wrong")
+match reply:
+    Name(value):
+        print(value - 1)

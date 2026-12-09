@@ -1,0 +1,21 @@
+import {User as Person, Shape as Geometry, Pet as Animal, describe as summarize} from "./helpers.nile"
+
+user = Person("Ann", 30)
+print(summarize(user))
+
+shape = Geometry.Circle(3)
+match shape:
+    Circle(radius):
+        print(radius * radius)
+    Empty:
+        print(0)
+
+pet = Animal("Milo")
+print(pet.speak())
+
+fn safe_name(value: string?) -> string:
+    if value == none:
+        return "anonymous"
+    return value
+
+print(safe_name(none))

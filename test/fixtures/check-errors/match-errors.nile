@@ -1,0 +1,11 @@
+enum Shape:
+    Circle(radius: number)
+    Rect(width: number, height: number)
+    Empty
+
+shape = Circle(3)
+match shape:
+    Circle(radius):
+        print(radius)
+    Circle(radius):
+        print(radius)

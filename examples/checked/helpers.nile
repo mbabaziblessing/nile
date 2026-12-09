@@ -1,0 +1,16 @@
+type User:
+    name: string
+    age: number
+
+enum Shape:
+    Circle(radius: number)
+    Empty
+
+class Pet:
+    fn init(self, name: string):
+        self.name = name
+    fn speak(self) -> string:
+        return "{self.name} says hi"
+
+fn describe(user: User) -> string:
+    return "{user.name} is {user.age}"

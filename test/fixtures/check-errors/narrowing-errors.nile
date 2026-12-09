@@ -1,0 +1,5 @@
+fn take(value: string):
+    print(value)
+
+fn needs_narrowing(value: string?):
+    take(value)

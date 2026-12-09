@@ -1,0 +1,9 @@
+import "./helpers.nile"
+
+user = User("Bo", 8)
+print(describe(user))
+match Shape.Empty:
+    Circle(radius):
+        print(radius)
+    Empty:
+        print("bare import works")

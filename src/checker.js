@@ -52,22 +52,61 @@ function sameType(left, right) {
         && sameType(left.fields[key], right.fields[key]));
   }
   if (left.kind === 'function') return left.parameters.length === right.parameters.length;
+  if (['record', 'enum', 'class', 'instance', 'enumValue'].includes(left.kind)) {
+    return left.identity === right.identity
+      && (left.kind !== 'enumValue' || left.variant.name === right.variant.name);
+  }
+  if (left.kind === 'typevar') return left.name === right.name;
   return true;
+}
+
+function classIsOrExtends(classType, expectedClass) {
+  const seen = new Set();
+  for (let current = classType; current && !seen.has(current); current = current.parent) {
+    if (current === expectedClass) return true;
+    seen.add(current);
+  }
+  return false;
+}
+
+function fieldsFor(type) {
+  if (type.kind === 'object') return type.fields;
+  if (type.kind === 'record') return type.fields;
+  if (type.kind === 'instance') {
+    const hierarchy = [];
+    for (let current = type.classType; current; current = current.parent) hierarchy.unshift(current);
+    const fields = new Map();
+    for (const classType of hierarchy) {
+      for (const [name, field] of classType.fields) fields.set(name, field);
+    }
+    return fields;
+  }
+  return null;
 }
 
 function compatible(actual, expected) {
   if (isAny(actual) || isAny(expected)) return true;
   if (actual.kind === 'union') {
-    const nonNone = actual.members.filter((member) => member.kind !== 'none');
-    if (!nonNone.length) return false;
-    return nonNone.every((member) => compatible(member, expected));
+    return actual.members.every((member) => compatible(member, expected));
   }
   if (expected.kind === 'union') return expected.members.some((member) => compatible(actual, member));
   if (actual.kind === 'none') return expected.kind === 'none';
+  if (expected.kind === 'enum' && actual.kind === 'enumValue') return actual.enumType === expected;
+  if (expected.kind === 'enum' && actual.kind === 'enum') return actual === expected;
+  if (expected.kind === 'record' && actual.kind === 'record') return actual === expected;
+  if (expected.kind === 'instance' && actual.kind === 'instance') {
+    return classIsOrExtends(actual.classType, expected.classType);
+  }
   if (expected.kind === 'map' && actual.kind === 'object') {
     return Object.values(actual.fields).every((value) => compatible(value, expected.value));
   }
   if (expected.kind === 'map' && actual.kind === 'map') return compatible(actual.value, expected.value);
+  if (expected.kind === 'object' && ['record', 'instance'].includes(actual.kind)) {
+    const fields = fieldsFor(actual);
+    return Object.entries(expected.fields).every(([name, expectedType]) => (
+      fields.has(name) && compatible(fields.get(name).type, expectedType)
+    ));
+  }
   if (actual.kind !== expected.kind) return false;
   if (actual.kind === 'list') return compatible(actual.item, expected.item);
   if (actual.kind === 'map') return compatible(actual.value, expected.value);
@@ -88,20 +127,83 @@ function displayType(type) {
   if (type.kind === 'union') return type.members.map(displayType).join(' | ');
   if (type.kind === 'object') return 'object';
   if (type.kind === 'function') return `function with ${type.parameters.length} parameter(s)`;
+  if (type.kind === 'instance') return type.classType.name;
+  if (type.kind === 'record' || type.kind === 'enum' || type.kind === 'class') return type.name;
+  if (type.kind === 'enumValue') return type.enumType.name;
+  if (type.kind === 'typevar') return type.name;
   return type.kind;
 }
 
-function nonNullable(type) {
-  if (!type || type.kind !== 'union') return type;
-  const members = type.members.filter((member) => member.kind !== 'none');
-  return members.length === 1 ? members[0] : type;
+function substituteType(type, substitutions) {
+  if (!type) return any;
+  if (type.kind === 'typevar') return substitutions.get(type.name) || any;
+  if (type.kind === 'list') return { kind: 'list', item: substituteType(type.item, substitutions) };
+  if (type.kind === 'map') {
+    return {
+      kind: 'map',
+      key: substituteType(type.key, substitutions),
+      value: substituteType(type.value, substitutions),
+    };
+  }
+  if (type.kind === 'union') return unionOf(type.members.map((member) => substituteType(member, substitutions)));
+  if (type.kind === 'object') {
+    const fields = {};
+    for (const [name, fieldType] of Object.entries(type.fields)) fields[name] = substituteType(fieldType, substitutions);
+    return { kind: 'object', fields };
+  }
+  if (type.kind === 'function') {
+    return {
+      kind: 'function',
+      parameters: type.parameters.map((parameter) => substituteType(parameter, substitutions)),
+      result: substituteType(type.result, substitutions),
+    };
+  }
+  return type;
 }
 
-function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new Set()) {
+function inferTypeVariables(expected, actual, substitutions) {
+  if (!expected || !actual || isAny(actual)) return;
+  if (expected.kind === 'union') {
+    const candidates = expected.members.filter((member) => (
+      member.kind === 'typevar' || compatible(actual, member)
+    ));
+    for (const member of candidates) inferTypeVariables(member, actual, substitutions);
+    return;
+  }
+  if (actual.kind === 'union') {
+    for (const member of actual.members) inferTypeVariables(expected, member, substitutions);
+    return;
+  }
+  if (expected.kind === 'typevar') {
+    const existing = substitutions.get(expected.name);
+    substitutions.set(expected.name, existing ? unionOf([existing, actual]) : actual);
+    return;
+  }
+  if (expected.kind === 'list' && actual.kind === 'list') {
+    inferTypeVariables(expected.item, actual.item, substitutions);
+  } else if (expected.kind === 'map' && actual.kind === 'map') {
+    inferTypeVariables(expected.value, actual.value, substitutions);
+  } else if (expected.kind === 'object' && actual.kind === 'object') {
+    for (const [name, expectedField] of Object.entries(expected.fields)) {
+      if (Object.prototype.hasOwnProperty.call(actual.fields, name)) {
+        inferTypeVariables(expectedField, actual.fields[name], substitutions);
+      }
+    }
+  }
+}
+
+function withoutNone(type) {
+  if (!type || type.kind !== 'union') return type;
+  const members = type.members.filter((member) => member.kind !== 'none');
+  if (!members.length) return none;
+  return members.length === 1 ? members[0] : { kind: 'union', members };
+}
+
+function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new Set(), namedTypes = new Map(), preserveGeneric = false) {
   if (!node) return any;
-  if (node.type === 'GroupType') return typeFromSyntax(node.inner, aliases, genericNames, resolving);
+  if (node.type === 'GroupType') return typeFromSyntax(node.inner, aliases, genericNames, resolving, namedTypes, preserveGeneric);
   if (node.type === 'NamedType') {
-    if (genericNames.has(node.name)) return any;
+    if (genericNames.has(node.name)) return preserveGeneric ? { kind: 'typevar', name: node.name } : any;
     if (node.name === 'any') return any;
     if (node.name === 'number') return number;
     if (node.name === 'string') return string;
@@ -111,30 +213,37 @@ function typeFromSyntax(node, aliases, genericNames = new Set(), resolving = new
       if (resolving.has(node.name)) return any;
       const next = new Set(resolving);
       next.add(node.name);
-      return typeFromSyntax(aliases.get(node.name), aliases, genericNames, next);
+      return typeFromSyntax(aliases.get(node.name), aliases, genericNames, next, namedTypes, preserveGeneric);
+    }
+    if (namedTypes.has(node.name)) {
+      const namedType = namedTypes.get(node.name);
+      if (namedType.kind === 'class') return { kind: 'instance', classType: namedType, identity: namedType.identity };
+      return namedType;
     }
     return any;
   }
   if (node.type === 'UnionType') {
-    return unionOf(node.members.map((member) => typeFromSyntax(member, aliases, genericNames, resolving)));
+    return unionOf(node.members.map((member) => typeFromSyntax(member, aliases, genericNames, resolving, namedTypes, preserveGeneric)));
   }
   if (node.type === 'GenericType') {
     const baseName = node.base.name;
-    const args = node.arguments.map((argument) => typeFromSyntax(argument, aliases, genericNames, resolving));
+    const args = node.arguments.map((argument) => typeFromSyntax(argument, aliases, genericNames, resolving, namedTypes, preserveGeneric));
     if (baseName === 'list') return { kind: 'list', item: args[0] || any };
     if (baseName === 'map') return { kind: 'map', key: args[0] || string, value: args[1] || any };
     return any;
   }
   if (node.type === 'ObjectType') {
     const fields = {};
-    for (const property of node.properties) fields[property.name] = typeFromSyntax(property.type, aliases, genericNames, resolving);
+    for (const property of node.properties) {
+      fields[property.name] = typeFromSyntax(property.type, aliases, genericNames, resolving, namedTypes, preserveGeneric);
+    }
     return { kind: 'object', fields };
   }
   if (node.type === 'FunctionType') {
     return {
       kind: 'function',
-      parameters: node.parameters.map((parameter) => typeFromSyntax(parameter, aliases, genericNames, resolving)),
-      result: typeFromSyntax(node.returnType, aliases, genericNames, resolving),
+      parameters: node.parameters.map((parameter) => typeFromSyntax(parameter, aliases, genericNames, resolving, namedTypes, preserveGeneric)),
+      result: typeFromSyntax(node.returnType, aliases, genericNames, resolving, namedTypes, preserveGeneric),
     };
   }
   return any;
@@ -153,30 +262,59 @@ function tokenOf(node) {
   return null;
 }
 
-function editDistance(left, right) {
-  const row = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= left.length; i++) {
-    let previous = row[0];
-    row[0] = i;
-    for (let j = 1; j <= right.length; j++) {
-      const old = row[j];
-      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (left[i - 1] === right[j - 1] ? 0 : 1));
-      previous = old;
-    }
+function damerauLevenshtein(left, right) {
+  const rows = left.length;
+  const columns = right.length;
+  const sentinel = rows + columns;
+  const matrix = Array.from({ length: rows + 2 }, () => Array(columns + 2).fill(0));
+  matrix[0][0] = sentinel;
+  for (let i = 0; i <= rows; i++) {
+    matrix[i + 1][0] = sentinel;
+    matrix[i + 1][1] = i;
   }
-  return row[right.length];
+  for (let j = 0; j <= columns; j++) {
+    matrix[0][j + 1] = sentinel;
+    matrix[1][j + 1] = j;
+  }
+
+  const lastSeen = new Map();
+  for (let i = 1; i <= rows; i++) {
+    let lastMatch = 0;
+    for (let j = 1; j <= columns; j++) {
+      const previousRow = lastSeen.get(right[j - 1]) || 0;
+      const previousColumn = lastMatch;
+      let cost = 1;
+      if (left[i - 1] === right[j - 1]) {
+        cost = 0;
+        lastMatch = j;
+      }
+      matrix[i + 1][j + 1] = Math.min(
+        matrix[i][j] + cost,
+        matrix[i + 1][j] + 1,
+        matrix[i][j + 1] + 1,
+        matrix[previousRow][previousColumn]
+          + (i - previousRow - 1) + 1 + (j - previousColumn - 1),
+      );
+    }
+    lastSeen.set(left[i - 1], i);
+  }
+  return matrix[rows + 1][columns + 1];
 }
 
 class Checker {
-  constructor(source, filename, imports) {
+  constructor(source, filename, imports, importSymbols = new Map(), namedTypes = new Map()) {
     this.source = source;
     this.filename = filename;
     this.imports = imports;
+    this.importSymbols = importSymbols;
+    this.namedTypes = new Map(namedTypes);
     this.problems = [];
     this.scopes = [new Map()];
     this.aliases = new Map();
     this.returnTypes = [];
-    this.genericNames = new Set();
+    this.narrowings = [new Map()];
+    this.classContexts = [];
+    this.suppressProblems = false;
     this.declarePrelude();
   }
 
@@ -189,36 +327,46 @@ class Checker {
     for (const [name, type] of Object.entries(stdlibValues)) global.set(name, { type, builtin: true });
     for (const name of javascriptGlobals) global.set(name, { type: any, builtin: true });
     for (const imported of this.imports) {
+      if (imported.kind !== 'external') continue;
       for (const binding of imported.names || []) global.set(binding.local, { type: any, imported: true });
     }
+    for (const [name, symbol] of this.importSymbols) global.set(name, symbol);
   }
 
   addProblem(token, message, tip) {
-    if (this.problems.length >= 50) return;
+    if (this.suppressProblems || this.problems.length >= 50) return;
     const location = token && Number.isInteger(token.line)
       ? token
       : { line: 1, column: 1 };
-    this.problems.push({
+    const problem = {
       filename: this.filename,
+      file: this.filename,
       line: location.line,
       column: location.column,
       message,
       tip,
       formatted: formatDiagnostic(location.line, location.column, message, this.source, tip),
-    });
+    };
+    this.problems.push(problem);
   }
 
-  typeFor(node, generics = new Set()) {
-    return typeFromSyntax(node, this.aliases, generics);
+  typeFor(node, generics = new Set(), preserveGeneric = false) {
+    return typeFromSyntax(node, this.aliases, generics, new Set(), this.namedTypes, preserveGeneric);
   }
 
   signatureFor(node) {
     const generics = new Set((node.typeParameters || []).map((parameter) => parameter.name));
-    const params = node.paramTypes.map((type) => type ? this.typeFor(type, generics) : any);
-    const result = node.returnType ? this.typeFor(node.returnType, generics) : any;
+    const params = node.paramTypes.map((type) => type ? this.typeFor(type, generics, true) : any);
+    const bodyParameters = node.paramTypes.map((type) => type ? this.typeFor(type, generics) : any);
+    const result = node.returnType ? this.typeFor(node.returnType, generics, true) : any;
+    const bodyResult = node.returnType ? this.typeFor(node.returnType, generics) : any;
     return {
       parameters: params,
       result,
+      bodyParameters,
+      bodyResult,
+      genericNames: generics,
+      generic: generics.size > 0,
       minArgs: node.params.length,
       maxArgs: node.params.length,
       name: node.name,
@@ -230,6 +378,151 @@ class Checker {
     for (const statement of statements) {
       if (statement.type === 'TypeAliasDeclaration') this.aliases.set(statement.name, statement.value);
     }
+  }
+
+  prepareNamedTypes(statements) {
+    const identity = (name) => `${this.filename}::${name}`;
+    for (const statement of statements) {
+      if (statement.type === 'TypeDeclaration') {
+        const record = {
+          kind: 'record',
+          name: statement.name,
+          identity: identity(statement.name),
+          fields: new Map(),
+          declaration: statement,
+        };
+        this.namedTypes.set(statement.name, record);
+      } else if (statement.type === 'EnumDeclaration') {
+        const enumeration = {
+          kind: 'enum',
+          name: statement.name,
+          identity: identity(statement.name),
+          variants: new Map(),
+          declaration: statement,
+        };
+        for (const variant of statement.variants) {
+          const entry = {
+            name: variant.name,
+            token: variant.token,
+            fields: [],
+            enumType: enumeration,
+            declaration: variant,
+          };
+          enumeration.variants.set(variant.name, entry);
+        }
+        this.namedTypes.set(statement.name, enumeration);
+      } else if (statement.type === 'ClassDeclaration') {
+        this.namedTypes.set(statement.name, {
+          kind: 'class',
+          name: statement.name,
+          identity: identity(statement.name),
+          parent: null,
+          fields: new Map(),
+          methods: new Map(),
+          declaration: statement,
+        });
+      }
+    }
+
+    for (const statement of statements) {
+      if (statement.type === 'TypeDeclaration') {
+        const record = this.namedTypes.get(statement.name);
+        for (const field of statement.fields) {
+          record.fields.set(field.name, {
+            type: field.annotation ? this.typeFor(field.annotation) : any,
+            token: field.token,
+            hasDefault: field.hasDefault,
+          });
+        }
+      } else if (statement.type === 'EnumDeclaration') {
+        const enumeration = this.namedTypes.get(statement.name);
+        for (const variant of statement.variants) {
+          const entry = enumeration.variants.get(variant.name);
+          entry.fields = variant.fields.map((field) => ({
+            name: field.name,
+            type: field.annotation ? this.typeFor(field.annotation) : any,
+            hasDefault: field.hasDefault,
+            token: field.token,
+          }));
+        }
+      } else if (statement.type === 'ClassDeclaration') {
+        const classType = this.namedTypes.get(statement.name);
+        if (statement.parent && this.namedTypes.has(statement.parent)) {
+          const parent = this.namedTypes.get(statement.parent);
+          if (parent.kind === 'class') classType.parent = parent;
+        }
+        for (const method of statement.methods) {
+          const signature = this.methodSignature(method, classType);
+          classType.methods.set(method.name, signature);
+          this.collectClassFields(method.body, classType);
+        }
+      }
+    }
+  }
+
+  methodSignature(method, classType) {
+    const full = this.signatureFor(method);
+    const parameters = full.parameters.slice(1);
+    const bodyParameters = full.bodyParameters.slice(1);
+    return {
+      ...full,
+      parameters,
+      bodyParameters,
+      minArgs: Math.max(0, method.params.length - 1),
+      maxArgs: Math.max(0, method.params.length - 1),
+      name: `${classType.name}.${method.name}`,
+      declaration: method,
+    };
+  }
+
+  collectClassFields(statements, classType) {
+    const visit = (nodes) => {
+      for (const node of nodes) {
+        if (node.type === 'Assignment' && node.target && node.target.type === 'MemberExpression'
+            && !node.target.computed && node.target.object.type === 'Identifier'
+            && node.target.object.name === 'self') {
+          if (!classType.fields.has(node.target.property.name)) {
+            classType.fields.set(node.target.property.name, { type: any, token: node.target.property.token });
+          }
+        } else if (node.type === 'IfStatement') {
+          visit(node.consequent);
+          for (const branch of node.elifs) visit(branch.consequent);
+          if (node.alternate) visit(node.alternate);
+        } else if (node.type === 'WhileStatement' || node.type === 'ForStatement') {
+          visit(node.body);
+        }
+      }
+    };
+    visit(statements);
+  }
+
+  variantSymbol(variant) {
+    if (!variant.fields.length) {
+      return {
+        type: { kind: 'enumValue', enumType: variant.enumType, variant, identity: variant.enumType.identity },
+        variant,
+      };
+    }
+    const required = variant.fields.filter((field) => !field.hasDefault).length;
+    const signature = {
+      parameters: variant.fields.map((field) => field.type),
+      result: { kind: 'enumValue', enumType: variant.enumType, variant, identity: variant.enumType.identity },
+      minArgs: required,
+      maxArgs: variant.fields.length,
+      name: variant.name,
+    };
+    return {
+      type: { kind: 'function', parameters: signature.parameters, result: signature.result },
+      signature,
+      variant,
+    };
+  }
+
+  findVariant(name) {
+    for (const type of this.namedTypes.values()) {
+      if (type.kind === 'enum' && type.variants.has(name)) return type.variants.get(name);
+    }
+    return null;
   }
 
   registerDeclarations(statements, scope) {
@@ -249,10 +542,16 @@ class Checker {
         });
       } else if (statement.type === 'ClassDeclaration' || statement.type === 'TypeDeclaration'
           || statement.type === 'TypeAliasDeclaration') {
-        scope.set(statement.name, { type: any });
+        const declarationType = statement.type === 'TypeAliasDeclaration'
+          ? this.typeFor(statement.value)
+          : this.namedTypes.get(statement.name) || any;
+        scope.set(statement.name, { type: declarationType });
       } else if (statement.type === 'EnumDeclaration') {
-        scope.set(statement.name, { type: any });
-        for (const variant of statement.variants) scope.set(variant.name, { type: any });
+        const enumeration = this.namedTypes.get(statement.name) || any;
+        scope.set(statement.name, { type: enumeration });
+        for (const variant of enumeration.variants.values()) {
+          scope.set(variant.name, this.variantSymbol(variant));
+        }
       } else if (statement.type === 'ForStatement') {
         if (!scope.has(statement.name)) scope.set(statement.name, { type: any });
         this.registerDeclarations(statement.body, scope);
@@ -277,23 +576,98 @@ class Checker {
     return this.scopes[this.scopes.length - 1];
   }
 
-  suggest(name) {
-    if (name.length < 3) return null;
-    const candidates = new Set();
-    for (const scope of this.scopes) {
-      for (const key of scope.keys()) candidates.add(key);
+  activeNarrowing(name) {
+    for (let index = this.narrowings.length - 1; index >= 0; index--) {
+      if (this.narrowings[index].has(name)) return this.narrowings[index].get(name);
     }
+    return null;
+  }
+
+  narrowFrom(test, truth) {
+    const result = new Map();
+    if (!test) return result;
+    if (test.type === 'BinaryExpression' && (test.operator === 'and' || test.operator === 'or')) {
+      if ((test.operator === 'and' && truth) || (test.operator === 'or' && !truth)) {
+        for (const [name, type] of this.narrowFrom(test.left, truth)) result.set(name, type);
+        for (const [name, type] of this.narrowFrom(test.right, truth)) result.set(name, type);
+      }
+      return result;
+    }
+    if (test.type !== 'BinaryExpression' || !['==', '!='].includes(test.operator)) return result;
+    let identifier = test.left;
+    let literal = test.right;
+    if (identifier.type !== 'Identifier' || literal.type !== 'Literal' || literal.value !== null) {
+      identifier = test.right;
+      literal = test.left;
+    }
+    if (identifier.type !== 'Identifier' || literal.type !== 'Literal' || literal.value !== null) return result;
+
+    const isNonNull = test.operator === '!=' ? truth : !truth;
+    const symbol = this.lookup(identifier.name);
+    if (!symbol) return result;
+    if (isNonNull) result.set(identifier.name, withoutNone(symbol.type || any));
+    else if ((symbol.type || any).kind === 'union'
+        && (symbol.type || any).members.some((member) => member.kind === 'none')) {
+      result.set(identifier.name, none);
+    }
+    return result;
+  }
+
+  mergeNarrowings(...maps) {
+    const result = new Map();
+    for (const map of maps) {
+      for (const [name, type] of map) {
+        if (!result.has(name)) result.set(name, type);
+        else {
+          const previous = result.get(name);
+          if (compatible(previous, type)) result.set(name, type);
+          else if (!compatible(type, previous)) result.set(name, unionOf([previous, type]));
+        }
+      }
+    }
+    return result;
+  }
+
+  withNarrowing(narrowing, callback) {
+    this.narrowings.push(narrowing);
+    try {
+      return callback();
+    } finally {
+      this.narrowings.pop();
+    }
+  }
+
+  blockTerminates(statements) {
+    if (!statements.length) return false;
+    const last = statements[statements.length - 1];
+    if (['ReturnStatement', 'BreakStatement', 'ContinueStatement'].includes(last.type)) return true;
+    if (last.type === 'IfStatement' && last.alternate) {
+      return this.blockTerminates(last.consequent)
+        && last.elifs.every((branch) => this.blockTerminates(branch.consequent))
+        && this.blockTerminates(last.alternate);
+    }
+    return false;
+  }
+
+  suggestFrom(name, values) {
     let best = null;
     let score = Infinity;
-    for (const candidate of candidates) {
-      const distance = editDistance(name.toLowerCase(), candidate.toLowerCase());
+    for (const candidate of values) {
+      const distance = damerauLevenshtein(name.toLowerCase(), candidate.toLowerCase());
       if (distance < score) {
         best = candidate;
         score = distance;
       }
     }
-    const limit = name.length > 8 ? 2 : 1;
-    return score <= limit ? best : null;
+    return score <= (name.length >= 5 ? 2 : 1) ? best : null;
+  }
+
+  suggest(name) {
+    const candidates = new Set();
+    for (const scope of this.scopes) {
+      for (const key of scope.keys()) candidates.add(key);
+    }
+    return this.suggestFrom(name, candidates);
   }
 
   unknown(name, token) {
@@ -306,6 +680,7 @@ class Checker {
 
   check(ast) {
     this.collectAliases(ast.body);
+    this.prepareNamedTypes(ast.body);
     this.registerDeclarations(ast.body, this.scopes[0]);
     for (const statement of ast.body) this.checkStatement(statement);
     return this.problems;
@@ -316,6 +691,23 @@ class Checker {
       case 'Assignment': {
         const valueType = this.infer(node.value);
         if (node.target) {
+          if (node.target.type === 'MemberExpression' && !node.target.computed
+              && node.target.object.type === 'Identifier' && node.target.object.name === 'self'
+              && this.classContexts.length) {
+            const classType = this.classContexts[this.classContexts.length - 1];
+            const name = node.target.property.name;
+            const field = classType.fields.get(name);
+            if (node.operator !== '=') {
+              const result = this.checkOperator(node.operator[0], field ? field.type : any, valueType, node.token);
+              classType.fields.set(name, { type: field ? unionOf([field.type, result]) : result, token: node.token });
+            } else {
+              classType.fields.set(name, {
+                type: field && !isAny(field.type) ? unionOf([field.type, valueType]) : valueType,
+                token: node.target.property.token,
+              });
+            }
+            return;
+          }
           const targetType = this.infer(node.target);
           if (node.operator !== '=') this.checkOperator(node.operator[0], targetType, valueType, node.token);
           return;
@@ -343,9 +735,10 @@ class Checker {
             'change the value or change the annotation',
           );
         } else {
-          symbol.type = valueType;
+          symbol.type = symbol.declaredType || valueType;
         }
         scope.set(node.name, symbol);
+        for (const narrowing of this.narrowings) narrowing.delete(node.name);
         return;
       }
       case 'FunctionDeclaration':
@@ -353,16 +746,31 @@ class Checker {
         return;
       case 'IfStatement':
         this.infer(node.test);
-        for (const statement of node.consequent) this.checkStatement(statement);
+        this.withNarrowing(this.narrowFrom(node.test, true), () => {
+          for (const statement of node.consequent) this.checkStatement(statement);
+        });
+        let priorFalse = this.narrowFrom(node.test, false);
         for (const branch of node.elifs) {
           this.infer(branch.test);
-          for (const statement of branch.consequent) this.checkStatement(statement);
+          const branchNarrowing = this.mergeNarrowings(priorFalse, this.narrowFrom(branch.test, true));
+          this.withNarrowing(branchNarrowing, () => {
+            for (const statement of branch.consequent) this.checkStatement(statement);
+          });
+          priorFalse = this.mergeNarrowings(priorFalse, this.narrowFrom(branch.test, false));
         }
-        if (node.alternate) for (const statement of node.alternate) this.checkStatement(statement);
+        if (node.alternate) {
+          this.withNarrowing(priorFalse, () => {
+            for (const statement of node.alternate) this.checkStatement(statement);
+          });
+        } else if (this.blockTerminates(node.consequent)) {
+          for (const [name, type] of priorFalse) this.narrowings[this.narrowings.length - 1].set(name, type);
+        }
         return;
       case 'WhileStatement':
         this.infer(node.test);
-        for (const statement of node.body) this.checkStatement(statement);
+        this.withNarrowing(new Map(), () => {
+          for (const statement of node.body) this.checkStatement(statement);
+        });
         return;
       case 'ForStatement': {
         const iterable = this.infer(node.iterable);
@@ -373,7 +781,9 @@ class Checker {
         const symbol = this.currentScope().get(node.name) || { type: any };
         symbol.type = item;
         this.currentScope().set(node.name, symbol);
-        for (const statement of node.body) this.checkStatement(statement);
+        this.withNarrowing(new Map(), () => {
+          for (const statement of node.body) this.checkStatement(statement);
+        });
         return;
       }
       case 'ReturnStatement': {
@@ -389,46 +799,210 @@ class Checker {
         return;
       }
       case 'MatchStatement':
-        this.infer(node.discriminant);
+        {
+        const subjectType = this.infer(node.discriminant);
+        const matchedEnum = subjectType.kind === 'enumValue' ? subjectType.enumType : subjectType;
+        const handled = new Set();
+        let hasCatchAll = false;
         for (const item of node.cases) {
           const scope = new Map();
-          if (item.pattern.type === 'BindingPattern') scope.set(item.pattern.name, { type: any });
+          if (item.pattern.type === 'BindingPattern') {
+            scope.set(item.pattern.name, { type: subjectType });
+            hasCatchAll = true;
+          }
+          if (item.pattern.type === 'WildcardPattern') hasCatchAll = true;
           if (item.pattern.type === 'VariantPattern') {
-            for (const name of item.pattern.bindings) scope.set(name, { type: any });
+            const variant = this.variantForPattern(item.pattern);
+            if (variant) {
+              const variantKey = `${variant.enumType.identity}::${variant.name}`;
+              if (handled.has(variantKey)) {
+                this.addProblem(
+                  item.pattern.token,
+                  `warning: unreachable match case '${variant.name}'`,
+                  'remove the repeated case',
+                );
+              }
+              handled.add(variantKey);
+              item.pattern.bindings.forEach((name, index) => {
+                scope.set(name, { type: variant.fields[index] ? variant.fields[index].type : any });
+              });
+            } else {
+              for (const name of item.pattern.bindings) scope.set(name, { type: any });
+            }
           }
           this.registerDeclarations(item.body, scope);
           this.scopes.push(scope);
-          for (const statement of item.body) this.checkStatement(statement);
+          this.withNarrowing(new Map(), () => {
+            for (const statement of item.body) this.checkStatement(statement);
+          });
           this.scopes.pop();
         }
+        if (matchedEnum.kind === 'enum' && !hasCatchAll) {
+          const missing = Array.from(matchedEnum.variants.keys())
+            .filter((name) => !handled.has(`${matchedEnum.identity}::${name}`));
+          if (missing.length) {
+            this.addProblem(
+              node.token,
+              `non-exhaustive match: missing ${missing.join(', ')}`,
+              'add the missing cases or a `_` case',
+            );
+          }
+        }
         return;
+        }
       case 'ExpressionStatement':
         this.infer(node.expression);
         return;
       case 'TypeDeclaration':
       case 'TypeAliasDeclaration':
       case 'EnumDeclaration':
-      case 'ClassDeclaration':
       case 'BreakStatement':
       case 'ContinueStatement':
+        return;
+      case 'ClassDeclaration':
+        this.checkClass(node);
         return;
       default:
         return;
     }
   }
 
-  checkFunction(node) {
-    const signature = this.signatureFor(node);
+  checkFunction(node, classType = null, knownSignature = null) {
+    const signature = knownSignature || this.signatureFor(node);
     const scope = new Map();
     this.registerDeclarations(node.body, scope);
-    node.params.forEach((name, index) => {
-      scope.set(name, { type: signature.parameters[index] || any });
+    const firstParameter = classType ? 1 : 0;
+    if (classType) {
+      scope.set('self', {
+        type: { kind: 'instance', classType, identity: classType.identity },
+      });
+    }
+    node.params.slice(firstParameter).forEach((name, index) => {
+      scope.set(name, { type: signature.bodyParameters[index] || any });
     });
     this.scopes.push(scope);
-    this.returnTypes.push(signature.result);
+    this.returnTypes.push(signature.bodyResult || signature.result);
+    this.narrowings.push(new Map());
+    if (classType) this.classContexts.push(classType);
     for (const statement of node.body) this.checkStatement(statement);
+    if (classType) this.classContexts.pop();
+    this.narrowings.pop();
     this.returnTypes.pop();
     this.scopes.pop();
+  }
+
+  checkClass(node) {
+    const classType = this.namedTypes.get(node.name);
+    if (!classType || classType.kind !== 'class') return;
+    const methods = node.methods.slice().sort((left, right) => (
+      Number(right.name === 'init') - Number(left.name === 'init')
+    ));
+    this.suppressProblems = true;
+    try {
+      for (const method of methods) {
+        const signature = classType.methods.get(method.name);
+        this.checkFunction(method, classType, signature);
+      }
+    } finally {
+      this.suppressProblems = false;
+    }
+    for (const method of methods) {
+      const signature = classType.methods.get(method.name);
+      this.checkFunction(method, classType, signature);
+    }
+  }
+
+  variantForPattern(pattern) {
+    if (pattern.enumName && this.namedTypes.has(pattern.enumName)) {
+      const type = this.namedTypes.get(pattern.enumName);
+      if (type.kind === 'enum' && type.variants.has(pattern.variantName)) {
+        return type.variants.get(pattern.variantName);
+      }
+    }
+    return this.findVariant(pattern.variantName);
+  }
+
+  classMember(classType, name) {
+    const seen = new Set();
+    for (let current = classType; current && !seen.has(current); current = current.parent) {
+      if (current.fields.has(name)) return { type: current.fields.get(name).type };
+      if (current.methods.has(name)) {
+        const signature = current.methods.get(name);
+        return {
+          type: { kind: 'function', parameters: signature.parameters, result: signature.result },
+          signature,
+        };
+      }
+      seen.add(current);
+    }
+    return null;
+  }
+
+  resolveMember(objectType, property, token) {
+    if (property === null) return { type: any };
+    if (objectType.kind === 'enum') {
+      const variant = objectType.variants.get(property);
+      if (variant) return this.variantSymbol(variant);
+      const suggestion = this.suggestFrom(property, objectType.variants.keys());
+      const message = suggestion
+        ? `unknown variant '${property}' for enum '${objectType.name}'; did you mean '${suggestion}'?`
+        : `unknown variant '${property}' for enum '${objectType.name}'`;
+      this.addProblem(token, message, 'use a variant declared by this enum');
+      return { type: any };
+    }
+    if (objectType.kind === 'object'
+        && Object.prototype.hasOwnProperty.call(objectType.fields, property)) {
+      return { type: objectType.fields[property] };
+    }
+    if (objectType.kind === 'record') {
+      if (objectType.fields.has(property)) return { type: objectType.fields.get(property).type };
+      const suggestion = this.suggestFrom(property, objectType.fields.keys());
+      const message = suggestion
+        ? `record '${objectType.name}' has no field '${property}'; did you mean '${suggestion}'?`
+        : `record '${objectType.name}' has no field '${property}'`;
+      this.addProblem(token, message, 'use a field declared on this record');
+      return { type: any };
+    }
+    if (objectType.kind === 'instance') {
+      const member = this.classMember(objectType.classType, property);
+      if (member) return member;
+      const names = new Set();
+      for (let current = objectType.classType; current; current = current.parent) {
+        for (const name of current.fields.keys()) names.add(name);
+        for (const name of current.methods.keys()) names.add(name);
+      }
+      const suggestion = this.suggestFrom(property, names);
+      const message = suggestion
+        ? `class '${objectType.classType.name}' has no member '${property}'; did you mean '${suggestion}'?`
+        : `class '${objectType.classType.name}' has no member '${property}'`;
+      this.addProblem(token, message, 'use a field or method declared on this class or a parent');
+      return { type: any };
+    }
+    if (objectType.kind === 'map') return { type: objectType.value };
+    if ((objectType.kind === 'list' || objectType.kind === 'string') && property === 'length') {
+      return { type: number };
+    }
+    return { type: any };
+  }
+
+  constructorSignature(classType) {
+    for (let current = classType; current; current = current.parent) {
+      if (current.methods.has('init')) return current.methods.get('init');
+    }
+    return { parameters: [], minArgs: 0, maxArgs: 0, name: classType.name, result: any };
+  }
+
+  checkRecordConstructor(node, record) {
+    const fields = Array.from(record.fields.entries());
+    const required = fields.filter(([, field]) => !field.hasDefault).length;
+    const signature = {
+      parameters: fields.map(([, field]) => field.type),
+      result: record,
+      minArgs: required,
+      maxArgs: fields.length,
+      name: record.name,
+    };
+    return this.checkCall(node, { signature }, node.arguments);
   }
 
   checkCall(node, callee, args) {
@@ -449,10 +1023,17 @@ class Checker {
       );
     }
 
+    const actualTypes = args.map((argument) => this.infer(argument));
+    const inferred = new Map();
+    if (signature && signature.generic) {
+      for (let index = 0; index < Math.min(actualTypes.length, parameters.length); index++) {
+        inferTypeVariables(parameters[index], actualTypes[index], inferred);
+      }
+    }
     const checkedCount = Math.min(args.length, parameters.length);
     for (let index = 0; index < checkedCount; index++) {
-      const actual = this.infer(args[index]);
-      const expected = parameters[index] || any;
+      const actual = actualTypes[index];
+      const expected = substituteType(parameters[index] || any, inferred);
       if (!compatible(actual, expected)) {
         const name = signature && signature.name ? ` to '${signature.name}'` : '';
         this.addProblem(
@@ -462,14 +1043,11 @@ class Checker {
         );
       }
     }
-    for (let index = checkedCount; index < args.length; index++) this.infer(args[index]);
-
-    return signature ? signature.result : functionType.result || any;
+    const result = signature ? signature.result : functionType.result || any;
+    return substituteType(result, inferred);
   }
 
   checkOperator(operator, left, right, token) {
-    left = nonNullable(left);
-    right = nonNullable(right);
     if (isAny(left) || isAny(right)) return any;
     if (operator === '+') {
       if (left.kind === 'number' && right.kind === 'number') return number;
@@ -521,7 +1099,7 @@ class Checker {
           this.unknown(node.name, node.token);
           return any;
         }
-        return symbol.type || any;
+        return this.activeNarrowing(node.name) || symbol.type || any;
       }
       case 'ListExpression':
         return { kind: 'list', item: unionOf(node.elements.map((element) => this.infer(element))) };
@@ -535,15 +1113,15 @@ class Checker {
       }
       case 'MemberExpression': {
         const objectType = this.infer(node.object);
-        if (node.computed) this.infer(node.property);
         const property = node.computed
-          ? node.property.type === 'Literal' ? String(node.property.value) : null
+          ? node.property.type === 'Literal' ? String(node.property.value) : (this.infer(node.property), null)
           : node.property.name;
-        if (objectType.kind === 'object' && property !== null
-            && Object.prototype.hasOwnProperty.call(objectType.fields, property)) return objectType.fields[property];
-        if (objectType.kind === 'map') return objectType.value;
-        if ((objectType.kind === 'list' || objectType.kind === 'string') && property === 'length') return number;
-        return any;
+        if (node.computed && property !== null) {
+          if (objectType.kind === 'list') return objectType.item;
+          if (objectType.kind === 'map') return objectType.value;
+          if (objectType.kind === 'string') return string;
+        }
+        return this.resolveMember(objectType, property, node.property.token).type;
       }
       case 'CallExpression': {
         if (node.callee.type === 'Identifier') {
@@ -553,9 +1131,37 @@ class Checker {
             for (const argument of node.arguments) this.infer(argument);
             return any;
           }
+          if (symbol.type && symbol.type.kind === 'record') {
+            return this.checkRecordConstructor(node, symbol.type);
+          }
+          if (symbol.type && symbol.type.kind === 'class') {
+            this.checkCall(node, { signature: this.constructorSignature(symbol.type) }, node.arguments);
+            return { kind: 'instance', classType: symbol.type, identity: symbol.type.identity };
+          }
           if (symbol.signature) return this.checkCall(node, symbol, node.arguments);
           if (symbol.type && symbol.type.kind === 'function') return this.checkCall(node, symbol, node.arguments);
           for (const argument of node.arguments) this.infer(argument);
+          return any;
+        }
+        if (node.callee.type === 'MemberExpression') {
+          const objectType = this.infer(node.callee.object);
+          const property = node.callee.computed
+            ? node.callee.property.type === 'Literal' ? String(node.callee.property.value) : null
+            : node.callee.property.name;
+          if (node.callee.computed && node.callee.property.type !== 'Literal') this.infer(node.callee.property);
+          const member = this.resolveMember(objectType, property, node.callee.property.token);
+          if (member.signature) return this.checkCall(node, member, node.arguments);
+          if (member.type && member.type.kind === 'function') {
+            return this.checkCall(node, { type: member.type }, node.arguments);
+          }
+          for (const argument of node.arguments) this.infer(argument);
+          return any;
+        }
+        if (node.callee.type === 'SuperExpression') {
+          const classType = this.classContexts[this.classContexts.length - 1];
+          const parent = classType && classType.parent;
+          if (parent) this.checkCall(node, { signature: this.constructorSignature(parent) }, node.arguments);
+          else for (const argument of node.arguments) this.infer(argument);
           return any;
         }
         const calleeType = this.infer(node.callee);
@@ -564,6 +1170,13 @@ class Checker {
         return any;
       }
       case 'NewExpression':
+        if (node.callee.type === 'Identifier') {
+          const symbol = this.lookup(node.callee.name);
+          if (symbol && symbol.type && symbol.type.kind === 'class') {
+            this.checkCall(node, { signature: this.constructorSignature(symbol.type) }, node.arguments);
+            return { kind: 'instance', classType: symbol.type, identity: symbol.type.identity };
+          }
+        }
         this.infer(node.callee);
         for (const argument of node.arguments) this.infer(argument);
         return any;
@@ -581,16 +1194,27 @@ class Checker {
       }
       case 'BinaryExpression': {
         const left = this.infer(node.left);
-        const right = this.infer(node.right);
+        let right;
+        if (node.operator === 'and' || node.operator === 'or') {
+          right = this.withNarrowing(this.narrowFrom(node.left, node.operator === 'and'), () => this.infer(node.right));
+        } else {
+          right = this.infer(node.right);
+        }
         if (node.operator === '..') return { kind: 'list', item: number };
         if (['+', '-', '*', '/', '%', '<', '>', '<=', '>='].includes(node.operator)) {
           return this.checkOperator(node.operator, left, right, node.token);
         }
-        if (node.operator === 'and' || node.operator === 'or') return unionOf([left, right]);
+        if (node.operator === 'or') return unionOf([withoutNone(left), right]);
+        if (node.operator === 'and') return unionOf([left, right]);
         return bool;
       }
       case 'SuperExpression':
-        return any;
+        {
+          const classType = this.classContexts[this.classContexts.length - 1];
+          return classType && classType.parent
+            ? { kind: 'instance', classType: classType.parent, identity: classType.parent.identity }
+            : any;
+        }
       default:
         return any;
     }
@@ -624,20 +1248,184 @@ function checkSource(source, filename = '<input>') {
   return new Checker(prepared.source, label, prepared.imports).check(ast);
 }
 
+function modulePublicNames(ast) {
+  const names = [];
+  for (const statement of ast.body) {
+    if (['FunctionDeclaration', 'ClassDeclaration', 'TypeDeclaration', 'EnumDeclaration'].includes(statement.type)
+        && !statement.name.startsWith('_')) {
+      names.push(statement.name);
+    } else if (statement.type === 'Assignment' && statement.name && !statement.name.startsWith('_')) {
+      names.push(statement.name);
+    }
+  }
+  return names;
+}
+
+function failedFile(file, message, error = null) {
+  const line = error && Number.isInteger(error.line) ? error.line : 1;
+  const column = error && Number.isInteger(error.column) ? error.column : 1;
+  const tip = error && error.tip;
+  const detail = error && error.diagnosticMessage ? error.diagnosticMessage : message;
+  return [{
+    filename: file,
+    file,
+    line,
+    column,
+    message: detail,
+    tip,
+    formatted: error && error.name === 'NileDiagnostic'
+      ? error.message
+      : message,
+  }];
+}
+
 function checkFile(filePath) {
   const absolute = path.resolve(filePath);
-  const label = path.relative(process.cwd(), absolute) || path.basename(absolute);
-  let source;
-  try {
-    source = fs.readFileSync(absolute, 'utf8');
-  } catch (error) {
-    return [{
-      filename: label,
-      formatted: `Nile file not found: ${label}`,
-      message: `Nile file not found: ${label}`,
-    }];
+  const rootLabel = String(filePath);
+  const records = new Map();
+  const active = new Set();
+  const parseProblems = [];
+
+  function load(file, label, importerLabel) {
+    if (records.has(file)) return records.get(file);
+    let source;
+    try {
+      source = fs.readFileSync(file, 'utf8');
+    } catch (error) {
+      const request = importerLabel ? `Module not found: ${label} (imported by ${importerLabel})` : `Nile file not found: ${label}`;
+      parseProblems.push(...failedFile(label, request));
+      return null;
+    }
+    const record = { file, label, source, parsed: null, ast: null, imports: [], exports: null };
+    records.set(file, record);
+    active.add(file);
+
+    try {
+      record.parsed = parseImports(source, label);
+      for (const imported of record.parsed.imports) {
+        if (imported.kind !== 'nile') {
+          record.imports.push({ ...imported });
+          continue;
+        }
+        if (!imported.request.endsWith('.nile')) {
+          const text = formatDiagnostic(
+            imported.line,
+            1,
+            'Nile module imports must end in .nile',
+            source,
+            'use a relative path to a .nile file',
+          );
+          parseProblems.push({
+            filename: label,
+            file: label,
+            line: imported.line,
+            column: 1,
+            message: 'Nile module imports must end in .nile',
+            tip: 'use a relative path to a .nile file',
+            formatted: text,
+          });
+          continue;
+        }
+        const target = path.resolve(path.dirname(file), imported.request);
+        const childLabel = path.relative(path.dirname(file), target) || path.basename(target);
+        const dependency = active.has(target)
+          ? records.get(target)
+          : load(target, childLabel, label);
+        record.imports.push({ ...imported, dependency });
+      }
+
+      const importedEnums = [];
+      for (const item of record.imports) {
+        if (item.kind !== 'nile' || !item.dependency || !item.dependency.ast) continue;
+        const names = item.names || modulePublicNames(item.dependency.ast)
+          .map((name) => ({ imported: name, local: name }));
+        for (const binding of names) {
+          const declaration = item.dependency.ast.body.find((statement) => (
+            statement.type === 'EnumDeclaration' && statement.name === binding.imported
+          ));
+          if (!declaration) continue;
+          importedEnums.push({
+            enumName: declaration.name,
+            localName: binding.local,
+            owner: `${item.dependency.label}::${declaration.name}`,
+            variants: declaration.variants.map((variant) => ({
+              name: variant.name,
+              fields: variant.fields.map((field) => ({ name: field.name })),
+            })),
+          });
+        }
+      }
+
+      record.ast = parse(record.parsed.source, { enums: importedEnums });
+    } catch (error) {
+      parseProblems.push(...failedFile(label, error.message, error));
+    } finally {
+      active.delete(file);
+    }
+    return record;
   }
-  return checkSource(source, label);
+
+  const root = load(absolute, rootLabel, null);
+  if (!root || !root.ast) return parseProblems;
+
+  const ordered = [];
+  const visited = new Set();
+  function postorder(record) {
+    if (!record || visited.has(record.file)) return;
+    visited.add(record.file);
+    for (const imported of record.imports) {
+      if (imported.kind === 'nile') postorder(imported.dependency);
+    }
+    if (record.ast) ordered.push(record);
+  }
+  postorder(root);
+
+  for (const record of ordered) {
+    const importedSymbols = new Map();
+    const importedTypes = new Map();
+    for (const item of record.imports) {
+      if (item.kind !== 'nile' || !item.dependency || !item.dependency.exports) continue;
+      const names = item.names || modulePublicNames(item.dependency.ast)
+        .map((name) => ({ imported: name, local: name }));
+      for (const binding of names) {
+        const symbol = item.dependency.exports.get(binding.imported);
+        if (!symbol) {
+          parseProblems.push(...failedFile(
+            record.label,
+            `module '${item.request}' does not export '${binding.imported}'`,
+          ));
+          continue;
+        }
+        importedSymbols.set(binding.local, symbol);
+        if (symbol.type && ['record', 'enum', 'class'].includes(symbol.type.kind)) {
+          importedTypes.set(binding.local, symbol.type);
+          importedTypes.set(symbol.type.name, symbol.type);
+          if (symbol.type.kind === 'enum') {
+            for (const variant of symbol.type.variants.values()) {
+              const variantSymbol = item.dependency.exports.get(variant.name);
+              if (variantSymbol) importedSymbols.set(variant.name, variantSymbol);
+            }
+          }
+        }
+      }
+    }
+
+    const external = record.imports.filter((item) => item.kind === 'external');
+    const checker = new Checker(record.parsed.source, record.label, external, importedSymbols, importedTypes);
+    parseProblems.push(...checker.check(record.ast));
+    record.exports = new Map();
+    for (const name of modulePublicNames(record.ast)) {
+      const symbol = checker.scopes[0].get(name);
+      if (symbol) record.exports.set(name, symbol);
+      const type = checker.namedTypes.get(name);
+      if (type && type.kind === 'enum') {
+        for (const variant of type.variants.values()) {
+          record.exports.set(variant.name, checker.variantSymbol(variant));
+        }
+      }
+    }
+  }
+  return parseProblems.slice(0, 50);
 }
 
 module.exports = { checkSource, checkFile, compatible, typeFromSyntax, displayType };

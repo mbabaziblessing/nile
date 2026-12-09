@@ -22,7 +22,14 @@ function parseImports(source, label) {
   const cleanedLines = lines.slice();
 
   function importError(line, column, message, tip) {
-    throw new Error(`${label}: ${formatDiagnostic(line, column, message, source, tip)}`);
+    const formatted = formatDiagnostic(line, column, message, source, tip);
+    const error = new Error(`${label}: ${formatted}`);
+    error.name = 'NileDiagnostic';
+    error.line = line;
+    error.column = column;
+    error.diagnosticMessage = message;
+    error.tip = tip;
+    throw error;
   }
 
   lines.forEach((line, index) => {

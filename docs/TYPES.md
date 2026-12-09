@@ -91,18 +91,39 @@ the compiler.
 
 ## `nile check`
 
-`nile check file.nile` checks a program without running it. `nile run --check
-file.nile` checks first and stops before execution if it finds problems.
-Diagnostics include the source line, column, caret and a suggestion; checking
-reports up to 50 problems.
+Run `nile check file.nile` to check a program without running it. `nile run
+--check file.nile` checks first and stops before execution if it finds
+problems. `nile check --json file.nile` prints a JSON array with `file`, `line`,
+`column`, `message`, and `tip` fields. The command-line path is preserved for
+the entry file; diagnostics in imported Nile files use paths relative to their
+importer. Text diagnostics include the source line, caret, and a fix tip.
+Checking reports at most 50 problems across the checked files.
 
-The checker is gradual: unannotated variables and parameters have type `any`,
-so they do not produce type errors. It infers types from literals, lists,
-objects, assignments and calls to annotated functions. It checks annotated
-variable values, user-function call arity and annotated arguments, annotated
-return values, selected arithmetic and comparison operators, and unknown names
-with spelling suggestions. It also checks standard-library calls against their
-documented signatures.
+The checker is gradual. Unannotated variables and parameters have type `any`;
+values from Node and npm imports are also `any`. `any` is compatible with every
+type, so the checker reports only mismatches it can establish. Types are
+inferred from literals, lists, objects, assignments, records, enums, classes,
+and calls to annotated or generic functions.
+
+The checker reports:
+
+- Incompatible initial values for annotated variables.
+- Wrong argument counts and known incompatible argument types for Nile
+  functions, methods, constructors, enum variants, and standard-library
+  functions. Standard-library signatures follow [STDLIB.md](./STDLIB.md).
+- Known incompatible return values for functions with a return annotation.
+- Invalid known operands to `+`, `-`, `*`, `/`, `%`, `<`, `>`, `<=`, and `>=`.
+  `and`, `or`, `not`, `==`, `!=`, and `in` accept any types.
+- Unknown names, with Damerau-Levenshtein spelling suggestions. JavaScript
+  globals such as `console`, `Math`, `JSON`, `URL`, and `process` are allowed.
+- Record constructor counts and annotated fields, and unknown fields on known
+  records.
+- Enum constructor field types, match variant bindings, non-exhaustive matches
+  on known enums, and repeated (unreachable) variants.
+- Class constructor and method calls, inherited members, and unknown members
+  on known class instances.
+- Signatures and diagnostics across imported Nile files. Each imported file is
+  checked once per command.
 
 ```nile
 fn greet(name: string) -> string:
@@ -112,12 +133,22 @@ greet("Nile") # accepted
 greet(42)     # nile check reports a string/number mismatch
 ```
 
-Unions accept values matching any member, `list[T]` checks each inferred item
-type, and object shapes are structural: required fields must exist and have
-compatible types. Type aliases are resolved. Generic type parameters are
-treated as `any`, and function types are compared by parameter count.
+Unions accept values matching any member. A `list[T]` checks its inferred item
+type; object shapes are structural and require every declared field with a
+compatible type. Type aliases are resolved. Function types are compatible when
+they have the same number of parameters.
 
-There is no `none`-narrowing yet: `T?` is accepted where `T` is expected, even
-though the value could be `none`. Values from imports are treated as `any`.
-Record, enum and class checking, and following Nile-file imports into other
-files, are deferred to step B2.
+`T?` is not accepted where `T` is expected unless the value has been narrowed.
+The checker narrows plain variables in the true branch of `x != none`, in the
+false branch of `x == none`, in corresponding `elif`/`else` branches, and after
+an `if x == none:` guard whose body always returns, breaks, or continues. It
+also narrows the right operand of `and` and `or` according to short-circuit
+semantics. Member expressions are not narrowed.
+
+Generic function type parameters are inferred from argument types at the call
+site. If inference is not possible, the result falls back to `any`.
+
+The checker does not yet support match guards, nested patterns, or checking
+Node/npm package APIs. A class field with no annotation or inferable assignment
+type remains `any`; exhaustiveness checking is performed only when the matched
+value has a known enum type.

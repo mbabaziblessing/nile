@@ -1,0 +1,25 @@
+class Dog:
+    fn init(self, age: number):
+        self.age = age
+    fn speak(self, volume: number) -> number:
+        return volume
+
+dog = Dog("old")
+Dog()
+dog.speak("loud")
+dog.speak()
+print(dog.agge)
+
+class Counter:
+    fn init(self):
+        self.count = 1
+    fn bad(self):
+        return self.count + "wrong"
+
+Counter().bad()
+
+class Late:
+    fn read(self):
+        return self.count + "wrong"
+    fn set(self):
+        self.count = 1

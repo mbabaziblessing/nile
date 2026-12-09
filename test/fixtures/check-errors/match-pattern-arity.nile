@@ -1,0 +1,7 @@
+enum Shape:
+    Rect(width: number, height: number)
+
+shape = Rect(1, 2)
+match shape:
+    Rect(width):
+        print(width)

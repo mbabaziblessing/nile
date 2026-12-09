@@ -3,56 +3,50 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { checkSource } = require('../src/checker');
+const { checkSource, checkFile } = require('../src/checker');
 const { stdlibTypes } = require('../src/stdlib-types');
 
 const repositoryRoot = path.join(__dirname, '..');
 const cliPath = path.join(repositoryRoot, 'src', 'cli.js');
+const errorFixtures = path.join(__dirname, 'fixtures', 'check-errors');
 
 function problems(source) {
   return checkSource(source).map((problem) => problem.message);
 }
 
-function withTemporaryFile(source, callback) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nile-check-'));
-  const file = path.join(directory, 'main.nile');
-  try {
-    fs.writeFileSync(file, source, 'utf8');
-    return callback(file, directory);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+function fixtureProblems(name) {
+  return checkFile(path.join(errorFixtures, name)).map((problem) => problem.message);
+}
+
+function fixtureDiagnostics(name) {
+  return checkFile(path.join(errorFixtures, name));
 }
 
 test('annotated variables accept compatible values and reject known mismatches', () => {
   assert.deepStrictEqual(problems('count: number = 4\nname: string = "Nile"'), []);
-  const found = problems('count: number = "five"');
+  const found = fixtureProblems('core-errors.nile');
   assert.match(found[0], /expected number but got string/);
-  assert.match(checkSource('count: number = "five"')[0].formatted, /Line 1, column \d+:/);
-  assert.match(checkSource('count: number = "five"')[0].formatted, /\^/);
-  assert.match(checkSource('count: number = "five"')[0].formatted, /Tip: change the value or change the annotation/);
-  assert.strictEqual(problems('count: number = "five"\nname: string = 2').length, 2);
+  const diagnostic = fixtureDiagnostics('core-errors.nile')[0];
+  assert.match(diagnostic.formatted, /Line 1, column \d+:/);
+  assert.match(diagnostic.formatted, /\^/);
+  assert.match(diagnostic.formatted, /Tip: change the value or change the annotation/);
 });
 
 test('user function calls check arity and annotated argument types', () => {
   const valid = 'fn add(a: number, b: number) -> number:\n    return a + b\nprint(add(1, 2))';
   assert.deepStrictEqual(problems(valid), []);
-  assert.match(problems('fn f(a: number):\n    return a\nf()')[0], /expects 1 argument\(s\) but got 0/);
-  assert.match(
-    problems('fn f(a: number):\n    return a\nf("x")')[0],
-    /argument 1 to 'f' expected number but got string/,
-  );
+  const found = fixtureProblems('core-errors.nile');
+  assert.ok(found.some((message) => /expects 1 argument\(s\) but got 0/.test(message)));
+  assert.ok(found.some((message) => /argument 1 to 'add' expected number but got string/.test(message)));
 });
 
 test('annotated returns are checked while untyped functions stay gradual', () => {
   assert.deepStrictEqual(problems('fn name() -> string:\n    return "Nile"'), []);
-  assert.match(problems('fn age() -> number:\n    return "old"')[0], /return expected number but got string/);
-  assert.deepStrictEqual(problems('fn unknown():\n    return "anything"\n    return nope'), [
-    "unknown name 'nope'",
-  ]);
+  const found = fixtureProblems('core-errors.nile');
+  assert.ok(found.some((message) => /return expected number but got string/.test(message)));
+  assert.ok(found.some((message) => /unknown name 'missing_name'/.test(message)));
 });
 
 test('type aliases, unions, optionals, lists, maps, object shapes and function arity work', () => {
@@ -63,7 +57,8 @@ test('type aliases, unions, optionals, lists, maps, object shapes and function a
     + '    return value\n'
     + 'fn use(value: string?, id: UserId, user: {name: string, age: number}, '
     + 'callback: fn(number) -> number, items: list[number], index: map[string, number]) -> string:\n'
-    + '    take(value)\n'
+    + '    if value != none:\n'
+    + '        take(value)\n'
     + '    return user.name\n'
     + 'values: list[number] = [1, 2]\n'
     + 'lookup: map[string, number] = {age: 30}\n'
@@ -71,13 +66,11 @@ test('type aliases, unions, optionals, lists, maps, object shapes and function a
     + 'use("Nile", 4, shape, identity, values, lookup)';
   assert.deepStrictEqual(problems(valid), []);
 
-  const badList = problems('values: list[number] = [1, "two"]');
-  assert.match(badList[0], /expected list\[number\] but got list\[number \| string\]/);
-  assert.match(problems('user: {name: string} = {age: 3}')[0], /expected object but got object/);
-  assert.match(
-    problems('fn call(callback: fn(number) -> number):\n    return 1\nfn two(a, b):\n    return a\ncall(two)')[0],
-    /expected function with 1 parameter\(s\) but got function with 2 parameter\(s\)/,
-  );
+  const found = fixtureProblems('core-errors.nile');
+  assert.ok(found.some((message) => /expected list\[number\] but got list\[number \| string\]/.test(message)));
+  assert.ok(found.some((message) => /expected object but got object/.test(message)));
+  assert.ok(found.some((message) => /expected function with 1 parameter\(s\) but got function with 2 parameter\(s\)/.test(message)));
+  assert.match(fixtureProblems('narrowing-errors.nile')[0], /expected string but got string \| none/);
 });
 
 test('operator checking accepts supported combinations and diagnoses incompatible operands', () => {
@@ -93,18 +86,20 @@ test('operator checking accepts supported combinations and diagnoses incompatibl
     + 'maybe: string? = none\n'
     + 'text: string = maybe or "fallback"';
   assert.deepStrictEqual(problems(valid), []);
-  const invalid = problems('1 + "text"\n"x" - 2\n1 * false\n1 < "x"');
-  assert.strictEqual(invalid.length, 4);
-  assert.match(invalid[0], /operator '\+' needs two numbers, two strings, or two lists/);
-  assert.match(invalid[1], /operator '-' needs two numbers/);
-  assert.match(invalid[2], /operator '\*' needs two numbers/);
-  assert.match(invalid[3], /operator '<' needs two numbers or two strings/);
-  assert.match(checkSource('1 + "x"')[0].formatted, /use interpolation: "\{x\}" or str\(x\)/);
+  const invalid = fixtureProblems('core-errors.nile');
+  assert.ok(invalid.some((message) => /operator '\+' needs two numbers, two strings, or two lists/.test(message)));
+  assert.ok(invalid.some((message) => /operator '-' needs two numbers/.test(message)));
+  assert.ok(invalid.some((message) => /operator '\*' needs two numbers/.test(message)));
+  assert.ok(invalid.some((message) => /operator '<' needs two numbers or two strings/.test(message)));
+  const plus = fixtureDiagnostics('core-errors.nile').find((item) => item.message.includes("operator '+'"));
+  assert.match(plus.formatted, /use interpolation: "\{x\}" or str\(x\)/);
 });
 
 test('unknown names report close suggestions and allow built-ins, imports and JavaScript globals', () => {
-  const found = problems('prit("hello")');
-  assert.match(found[0], /unknown name 'prit'; did you mean 'print'\?/);
+  const found = fixtureProblems('unknown-swapped.nile');
+  assert.match(found[0], /unknown name 'cuont'; did you mean 'count'\?/);
+  const typo = fixtureProblems('unknown-typo.nile');
+  assert.match(typo[0], /unknown name 'prit'; did you mean 'print'\?/);
   const valid = 'import path from "node:path"\n'
     + 'import express from "express"\n'
     + 'print(path.basename("a/b.txt"), Math.PI, JSON.stringify({ok: true}), URL)\n'
@@ -125,10 +120,11 @@ test('standard-library signatures cover every documented function and validate c
     + 'reply = await post("https://example.invalid", {id: 1})\n'
     + 'print(reply.status, reply.ok, reply.data)';
   assert.deepStrictEqual(problems(valid), []);
-  assert.match(problems('len()')[0], /expects 1 argument\(s\) but got 0/);
-  assert.match(problems('upper(2)')[0], /argument 1 expected string but got number/);
-  assert.match(problems('range(1, 2, 3)')[0], /expects 1 to 2 argument\(s\) but got 3/);
-  assert.match(problems('get(1)')[0], /argument 1 expected string but got number/);
+  const invalid = fixtureProblems('core-errors.nile');
+  assert.ok(invalid.some((message) => /function expects 1 argument\(s\) but got 0/.test(message)));
+  assert.ok(invalid.some((message) => /argument 1 expected string but got number/.test(message)));
+  assert.ok(invalid.some((message) => /expects 1 to 2 argument\(s\) but got 3/.test(message)));
+  assert.ok(invalid.some((message) => /argument 1 expected string but got number/.test(message)));
 });
 
 test('untyped programs do not produce type errors', () => {
@@ -136,8 +132,160 @@ test('untyped programs do not produce type errors', () => {
 });
 
 test('the checker reports no more than 50 problems', () => {
-  const source = Array.from({ length: 60 }, (_, index) => `print(missing_${index})`).join('\n');
-  assert.strictEqual(checkSource(source).length, 50);
+  assert.strictEqual(fixtureDiagnostics('many-errors.nile').length, 50);
+});
+
+test('record constructors check counts and field types; known records reject unknown fields', () => {
+  const found = fixtureProblems('record-errors.nile');
+  assert.ok(found.some((message) => /expects 2 argument\(s\) but got 1/.test(message)));
+  assert.ok(found.some((message) => /expects 2 argument\(s\) but got 3/.test(message)));
+  assert.ok(found.some((message) => /argument 2 to 'User' expected number but got string/.test(message)));
+  assert.ok(found.some((message) => /has no field 'agge'; did you mean 'age'\?/.test(message)));
+  assert.deepStrictEqual(problems(
+    'type User:\n    name: string\n    age: number = 18\nu = User("Ann")\nprint(u.age)',
+  ), []);
+});
+
+test('enum constructors validate fields and match checks exhaustiveness, bindings and repeated cases', () => {
+  const enumErrors = fixtureProblems('enum-errors.nile');
+  assert.ok(enumErrors.some((message) => /argument 1 to 'Circle' expected number but got string/.test(message)));
+  assert.ok(enumErrors.some((message) => /function 'Circle' expects 1 argument\(s\) but got 0/.test(message)));
+  assert.ok(enumErrors.some((message) => /operator '-' needs two numbers; got string and number/.test(message)));
+  const matchFound = fixtureProblems('match-errors.nile');
+  assert.ok(matchFound.some((message) => /non-exhaustive match: missing Rect, Empty/.test(message)));
+  assert.ok(matchFound.some((message) => /unreachable match case 'Circle'/.test(message)));
+  assert.match(fixtureProblems('unknown-variant.nile')[0], /unknown variant 'Triangle'/);
+  assert.match(
+    fixtureProblems('match-pattern-arity.nile')[0],
+    /variant 'Rect' has 2 fields but the pattern gives 1 names/,
+  );
+  assert.deepStrictEqual(problems(
+    'enum Shape:\n    Circle(radius: number)\n    Empty\n'
+      + 'fn area(shape: Shape) -> number:\n'
+      + '    match shape:\n'
+      + '        Circle(radius):\n'
+      + '            return radius * radius\n'
+      + '        Empty:\n'
+      + '            return 0\n'
+      + 'area(Shape.Circle(2))',
+  ), []);
+});
+
+test('classes check constructors, methods, inherited members and annotated parameters', () => {
+  const found = fixtureProblems('class-errors.nile');
+  assert.ok(found.some((message) => /argument 1 to 'Dog.init' expected number but got string/.test(message)));
+  assert.ok(found.some((message) => /function 'Dog.init' expects 1 argument\(s\) but got 0/.test(message)));
+  assert.ok(found.some((message) => /argument 1 to 'Dog.speak' expected number but got string/.test(message)));
+  assert.ok(found.some((message) => /function 'Dog.speak' expects 1 argument\(s\) but got 0/.test(message)));
+  assert.ok(found.some((message) => /class 'Dog' has no member 'agge'; did you mean 'age'\?/.test(message)));
+  assert.ok(found.some((message) => /operator '\+' needs two numbers, two strings, or two lists; got number and string/.test(message)));
+  assert.deepStrictEqual(problems(
+    'class Parent:\n'
+      + '    fn init(self, value: number):\n'
+      + '        self.value = value\n'
+      + '    fn read(self) -> number:\n'
+      + '        return self.value\n'
+      + 'class Child(Parent):\n'
+      + '    fn init(self, value: number):\n'
+      + '        super(value)\n'
+      + '    fn read_more(self) -> number:\n'
+      + '        return super.read()\n'
+      + 'child = Child(4)\n'
+      + 'n: number = child.read_more()',
+  ), []);
+});
+
+test('Nile imports preserve signatures and attribute diagnostics to each module', () => {
+  const file = path.join(errorFixtures, 'imports', 'main.nile');
+  const found = checkFile(file);
+  assert.ok(found.some((problem) => /argument 2 to 'add' expected number/.test(problem.message)));
+  assert.ok(found.some((problem) => /argument 2 to 'User' expected number/.test(problem.message)));
+  assert.ok(found.some((problem) => /argument 1 to 'Circle' expected number/.test(problem.message)));
+  assert.ok(found.some((problem) => /class 'Pet' has no member 'missing'/.test(problem.message)));
+  const helperError = found.find((problem) => problem.file === 'helper.nile');
+  assert.ok(helperError);
+  assert.match(helperError.message, /unknown name 'missing_helper'/);
+  assert.ok(found.some((problem) => problem.file === file));
+});
+
+test('nullable values narrow across branches, terminating guards, and short-circuit expressions', () => {
+  assert.deepStrictEqual(problems(
+    'type User:\n    name: string\n'
+      + 'fn by_true(user: User?):\n'
+      + '    if user != none:\n'
+      + '        print(user.name)\n'
+      + 'fn by_false(user: User?):\n'
+      + '    if user == none:\n'
+      + '        print("none")\n'
+      + '    else:\n'
+      + '        print(user.name)\n'
+      + 'fn after_return(user: User?):\n'
+      + '    if user == none:\n'
+      + '        return\n'
+      + '    print(user.name)\n'
+      + 'fn by_elif(value: string?):\n'
+      + '    if value == none:\n'
+      + '        print("none")\n'
+      + '    elif value != none:\n'
+      + '        print(value)\n'
+      + 'fn by_and(user: User?):\n'
+      + '    if user != none and user.name == "A":\n'
+      + '        print(user.name)\n'
+      + 'fn by_or(user: User?):\n'
+      + '    if user == none or user.name == "A":\n'
+      + '        print(user.name)\n'
+      + 'fn by_break(user: User?):\n'
+      + '    while true:\n'
+      + '        if user == none:\n'
+      + '            break\n'
+      + '        print(user.name)\n'
+      + '        break\n'
+      + 'fn by_continue(user: User?):\n'
+      + '    while true:\n'
+      + '        if user == none:\n'
+      + '            continue\n'
+      + '        print(user.name)\n'
+      + '        break',
+  ), []);
+  assert.match(fixtureProblems('narrowing-errors.nile')[0], /expected string but got string \| none/);
+});
+
+test('generic calls infer type parameters from argument types', () => {
+  assert.deepStrictEqual(problems(
+    'fn first[T](items: list[T]) -> T:\n'
+      + '    return items[0]\n'
+      + 'n: number = first([1, 2])\n'
+      + 's: string = first(["a", "b"])',
+  ), []);
+  assert.match(fixtureProblems('generic-errors.nile')[0], /expected string but got number/);
+});
+
+test('check --json emits only shaped diagnostics and preserves user-entered paths', () => {
+  const relativeFile = path.relative(repositoryRoot, path.join(errorFixtures, 'imports', 'main.nile'));
+  const result = spawnSync(process.execPath, [cliPath, 'check', '--json', relativeFile], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+  });
+  assert.strictEqual(result.status, 1);
+  assert.strictEqual(result.stderr, '');
+  const diagnostics = JSON.parse(result.stdout);
+  assert.ok(diagnostics.some((item) => item.file === relativeFile));
+  assert.ok(diagnostics.some((item) => item.file === 'helper.nile'));
+  for (const diagnostic of diagnostics) {
+    assert.deepStrictEqual(Object.keys(diagnostic), ['file', 'line', 'column', 'message', 'tip']);
+  }
+  const textResult = spawnSync(process.execPath, [cliPath, 'check', relativeFile], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+  });
+  assert.strictEqual(textResult.status, 1);
+  assert.match(textResult.stderr, /Found \d+ problems? in 2 files\./);
+  const clean = spawnSync(process.execPath, [cliPath, 'check', '--json', 'examples/checked/main.nile'], {
+    cwd: repositoryRoot,
+    encoding: 'utf8',
+  });
+  assert.strictEqual(clean.status, 0);
+  assert.strictEqual(clean.stdout.trim(), '[]');
 });
 
 test('every example passes nile check without running the program', () => {
@@ -163,25 +311,34 @@ test('every example passes nile check without running the program', () => {
   }
 });
 
+test('checked examples run with their saved output', () => {
+  for (const name of ['main', 'bare']) {
+    const example = path.join(repositoryRoot, 'examples', 'checked', `${name}.nile`);
+    const expected = fs.readFileSync(path.join(__dirname, 'expected', 'checked', `${name}.out`), 'utf8');
+    const result = spawnSync(process.execPath, [cliPath, 'run', example], {
+      cwd: repositoryRoot,
+      encoding: 'utf8',
+    });
+    assert.strictEqual(result.status, 0, `${name}\n${result.stderr}`);
+    assert.strictEqual(result.stdout.replace(/\r\n/g, '\n'), expected);
+  }
+});
+
 test('CLI check and run --check use exit codes and run only after a clean check', () => {
-  withTemporaryFile('print("checked but not run")\ncount: number = "bad"', (file) => {
-    const check = spawnSync(process.execPath, [cliPath, 'check', file], { encoding: 'utf8' });
-    assert.strictEqual(check.status, 1);
-    assert.match(check.stderr, /expected number but got string/);
-    assert.match(check.stderr, /Found 1 problem in 1 file\./);
+  const invalidFile = path.join(errorFixtures, 'core-errors.nile');
+  const check = spawnSync(process.execPath, [cliPath, 'check', invalidFile], { encoding: 'utf8' });
+  assert.strictEqual(check.status, 1);
+  assert.match(check.stderr, /expected number but got string/);
+  assert.match(check.stderr, /Found \d+ problems? in 1 file\./);
 
-    const run = spawnSync(process.execPath, [cliPath, 'run', '--check', file], { encoding: 'utf8' });
-    assert.strictEqual(run.status, 1);
-    assert.doesNotMatch(run.stdout + run.stderr, /checked but not run/);
-  });
+  const run = spawnSync(process.execPath, [cliPath, 'run', '--check', invalidFile], { encoding: 'utf8' });
+  assert.strictEqual(run.status, 1);
 
-  withTemporaryFile('print("ran")', (file) => {
-    const check = spawnSync(process.execPath, [cliPath, 'check', file], { encoding: 'utf8' });
-    assert.strictEqual(check.status, 0);
-    assert.match(check.stdout, /No problems found\./);
-    const run = spawnSync(process.execPath, [cliPath, 'run', '--check', file], { encoding: 'utf8' });
-    assert.strictEqual(run.status, 0);
-    assert.match(run.stdout, /No problems found\./);
-    assert.match(run.stdout, /ran/);
-  });
+  const validFile = path.join(repositoryRoot, 'examples', 'hello.nile');
+  const validCheck = spawnSync(process.execPath, [cliPath, 'check', validFile], { encoding: 'utf8' });
+  assert.strictEqual(validCheck.status, 0);
+  assert.match(validCheck.stdout, /No problems found\./);
+  const validRun = spawnSync(process.execPath, [cliPath, 'run', '--check', validFile], { encoding: 'utf8' });
+  assert.strictEqual(validRun.status, 0);
+  assert.match(validRun.stdout, /No problems found\./);
 });

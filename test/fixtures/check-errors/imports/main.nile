@@ -1,0 +1,8 @@
+import {add, User, Shape, Pet} from "./helper.nile"
+
+add(1, "wrong")
+User("Ann", "old")
+Circle("wide")
+pet = Pet("Milo")
+print(pet.missing)
+print(missing)

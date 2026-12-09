@@ -1,0 +1,4 @@
+fn first[T](items: list[T]) -> T:
+    return items[0]
+
+value: string = first([1, 2])

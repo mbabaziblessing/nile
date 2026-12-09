@@ -1,0 +1,23 @@
+count: number = "five"
+
+fn add(value: number) -> number:
+    return "bad"
+
+add()
+add("wrong")
+values: list[number] = [1, "two"]
+user: {name: string} = {age: 3}
+fn use(callback: fn(number) -> number):
+    return 1
+fn two(a, b):
+    return a
+use(two)
+1 + "text"
+"x" - 2
+1 * false
+1 < "x"
+len()
+upper(2)
+range(1, 2, 3)
+get(1)
+print(missing_name)

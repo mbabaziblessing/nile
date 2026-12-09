@@ -1,0 +1,16 @@
+fn add(left: number, right: number) -> number:
+    return left + right
+
+type User:
+    name: string
+    age: number
+
+enum Shape:
+    Circle(radius: number)
+    Empty
+
+class Pet:
+    fn init(self, name: string):
+        self.name = name
+
+print(missing_helper)
