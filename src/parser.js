@@ -33,6 +33,7 @@ AST node shapes:
   UnaryExpression: { type: 'UnaryExpression', operator, argument }
   TryExpression: { type: 'TryExpression', argument, token }
   SpawnExpression: { type: 'SpawnExpression', argument: CallExpression, token }
+  ListComprehension: { type: 'ListComprehension', element, clauses: [{ kind: 'for', name, iterable, token }|{ kind: 'if', condition, token }], token }
   AwaitExpression: { type: 'AwaitExpression', argument }
   NewExpression: { type: 'NewExpression', callee, arguments }
   SuperExpression: { type: 'SuperExpression', token }
@@ -62,6 +63,7 @@ class Parser {
     this.variantOwners = new Map();
     this.dataNames = new Set();
     this.functionDepth = 0;
+    this.listDepth = 0;
     const resultVariants = [
       { name: 'Ok', fields: [{ name: 'value' }] },
       { name: 'Err', fields: [{ name: 'error' }] },
@@ -122,6 +124,8 @@ class Parser {
     if (/can only be used inside a function/i.test(message)) tip = 'return the Result from a function or move ? inside one';
     if (/postfix.*followed by an expression/i.test(message)) tip = 'put ? directly after the Result expression';
     if (/spawn.*followed by a call expression/i.test(message)) tip = 'write spawn function_name(arguments)';
+    if (/object comprehensions are not implemented/i.test(message)) tip = 'use a list comprehension with to_object(pairs); object comprehensions are planned';
+    if (/not supported inside a list comprehension/i.test(message)) tip = 'handle the Result outside the comprehension because ? returns from the enclosing function';
     if (/annotated variable/i.test(message)) tip = "add '= value' after the variable type";
     if (/self parameter must not have/i.test(message)) tip = "leave 'self' unannotated";
     throw diagnostic(at.line, at.column, message, this.source, tip);
@@ -207,7 +211,21 @@ class Parser {
     if (token.type === 'KEYWORD' && token.value === 'fn') return this.parseFunction(false);
     if (token.type === 'KEYWORD' && token.value === 'if') return this.parseIf();
     if (token.type === 'KEYWORD' && token.value === 'while') return this.parseWhile();
-    if (token.type === 'KEYWORD' && token.value === 'for') return this.parseFor();
+    if (token.type === 'KEYWORD' && token.value === 'for') {
+      if (this.peek() && this.peek().type === 'OPERATOR'
+          && ['=', '+=', '-=', '*=', '/='].includes(this.peek().value)) {
+        const nameToken = this.advance();
+        const operator = this.advance().value;
+        return {
+          type: 'Assignment',
+          name: nameToken.value,
+          operator,
+          value: this.parseExpression(),
+          token: nameToken,
+        };
+      }
+      return this.parseFor();
+    }
     if (token.type === 'KEYWORD' && token.value === 'return') return this.parseReturn();
     if (token.type === 'KEYWORD' && token.value === 'break') {
       this.advance();
@@ -974,7 +992,7 @@ class Parser {
         };
       } else if (this.match('OPERATOR', '?')) {
         const token = this.tokens[this.index - 1];
-        if (this.functionDepth === 0) this.error(token, "'?' can only be used inside a function");
+        if (this.functionDepth === 0 && this.listDepth === 0) this.error(token, "'?' can only be used inside a function");
         const next = this.current();
         if (next && next.line === token.line && this.isExpressionStart(next)) {
           this.error(token, "postfix '?' cannot be followed by an expression");
@@ -1027,6 +1045,10 @@ class Parser {
       return { type: 'Identifier', name: token.value, token };
     }
     if (token.type === 'KEYWORD') {
+      if (token.value === 'for') {
+        this.advance();
+        return { type: 'Identifier', name: token.value, token };
+      }
       if (['true', 'false', 'none'].includes(token.value)) {
         this.advance();
         const value = token.value === 'true' ? true : token.value === 'false' ? false : null;
@@ -1038,19 +1060,7 @@ class Parser {
       if (!this.match('RPAREN')) this.error(this.current(), "expected ')' after expression");
       return expression;
     }
-    if (this.match('LBRACKET')) {
-      const openingToken = this.tokens[this.index - 1];
-      const elements = [];
-      if (!this.match('RBRACKET')) {
-        while (true) {
-          elements.push(this.parseExpression());
-          if (this.match('COMMA')) continue;
-          if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after list items");
-          break;
-        }
-      }
-      return { type: 'ListExpression', elements, token: openingToken };
-    }
+    if (this.match('LBRACKET')) return this.parseListExpression(this.tokens[this.index - 1]);
     if (this.match('LBRACE')) {
       const openingToken = this.tokens[this.index - 1];
       const properties = [];
@@ -1063,7 +1073,11 @@ class Parser {
             ? { type: 'Literal', value: key.value, token: key }
             : { type: 'Identifier', name: key.value, token: key };
           if (!this.match('COLON')) this.error(this.current(), "expected ':' after object key");
-          properties.push({ key: keyNode, value: this.parseExpression() });
+          const value = this.parseExpression();
+          if (this.current() && this.current().type === 'KEYWORD' && this.current().value === 'for') {
+            this.error(this.current(), 'object comprehensions are not implemented');
+          }
+          properties.push({ key: keyNode, value });
           if (this.match('COMMA')) continue;
           if (!this.match('RBRACE')) this.error(this.current(), "expected '}' after object properties");
           break;
@@ -1073,6 +1087,73 @@ class Parser {
     }
 
     this.error(token, `unexpected token '${token.value}'`);
+  }
+
+  parseListExpression(openingToken) {
+    this.listDepth++;
+    try {
+      if (this.match('RBRACKET')) return { type: 'ListExpression', elements: [], token: openingToken };
+
+      const first = this.parseExpression();
+      if (this.matchKeyword('for')) {
+        const clauses = [this.parseComprehensionFor(this.tokens[this.index - 1])];
+        while (this.current() && this.current().type === 'KEYWORD'
+            && ['for', 'if'].includes(this.current().value)) {
+          if (this.matchKeyword('for')) {
+            clauses.push(this.parseComprehensionFor(this.tokens[this.index - 1]));
+          } else {
+            const token = this.advance();
+            clauses.push({ kind: 'if', condition: this.parseExpression(), token });
+          }
+        }
+        if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after list comprehension clauses");
+        const comprehension = { type: 'ListComprehension', element: first, clauses, token: openingToken };
+        const tryExpression = this.findExpressionNode(comprehension, 'TryExpression');
+        if (tryExpression) this.error(tryExpression.token, "postfix '?' is not supported inside a list comprehension");
+        return comprehension;
+      }
+
+      const elements = [first];
+      while (this.match('COMMA')) {
+        if (this.current() && this.current().type === 'RBRACKET') break;
+        elements.push(this.parseExpression());
+      }
+      if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after list items");
+      const list = { type: 'ListExpression', elements, token: openingToken };
+      if (this.listDepth === 1 && this.functionDepth === 0) {
+        const tryExpression = this.findExpressionNode(list, 'TryExpression');
+        if (tryExpression) this.error(tryExpression.token, "'?' can only be used inside a function");
+      }
+      return list;
+    } finally {
+      this.listDepth--;
+    }
+  }
+
+  parseComprehensionFor(token) {
+    const name = this.current();
+    if (!name || name.type !== 'IDENTIFIER') this.error(name, "expected a variable name after 'for'");
+    this.advance();
+    if (!this.matchKeyword('in')) this.error(this.current(), "expected 'in' after the comprehension variable");
+    const iterable = this.parseExpression();
+    return { kind: 'for', name: name.value, iterable, token };
+  }
+
+  findExpressionNode(node, type) {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const found = this.findExpressionNode(item, type);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (node.type === type) return node;
+    for (const value of Object.values(node)) {
+      const found = this.findExpressionNode(value, type);
+      if (found) return found;
+    }
+    return null;
   }
 
   parseInterpolatedString(parts, token) {

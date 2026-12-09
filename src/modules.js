@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { parse } = require('./parser');
-const { generate, PRELUDE } = require('./codegen');
+const { generate, PRELUDE, javascriptIdentifier } = require('./codegen');
 const { formatCompileError } = require('./compiler');
 const { formatDiagnostic } = require('./errors');
 
@@ -437,7 +437,7 @@ function compileFile(entryFile, options = {}) {
     }
 
     const exports = record.names
-      .map((name) => `${JSON.stringify(name)}: ${name}`)
+      .map((name) => `${JSON.stringify(name)}: ${javascriptIdentifier(name, record.ast, importedNames)}`)
       .join(', ');
     const inner = [...importStatements, body].filter(Boolean).join('\n');
     return `${JSON.stringify(record.id)}: async function (__nile_chain) {\n`
@@ -465,7 +465,10 @@ function compileFile(entryFile, options = {}) {
     + 'async function __main() {\n'
     + `  await __nile_load(${JSON.stringify(root.id)}, []);\n`
     + '}\n'
-    + 'var __nile = __main().catch(function (e) {\n'
+    + 'var __nile = __main().then(function () {\n'
+    + '  __nile_report_unobserved_tasks();\n'
+    + '}).catch(function (e) {\n'
+    + '  __nile_report_unobserved_tasks();\n'
     + "  var why = e && e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : '';\n"
     + "  console.error('Nile error: ' + (e && e.message ? e.message : e) + why);\n"
     + '  process.exitCode = 1;\n'

@@ -35,4 +35,4 @@ Update the version in package.json to the next number, add a short `CHANGELOG.md
 ---
 
 ## Prompt for the Base44 website
-Update the Nile language website. Add a GitHub button linking to https://github.com/mbabaziblessing/nile, change the install section to `npm install -g nile-lang`, show the real `nile run hello.nile` example, add a Docs page listing the syntax (variables, functions, loops, lists, objects, web requests), and keep the existing dark teal design.
+Update the Nile language website. Add a GitHub button linking to https://github.com/nile-lang/nile, change the install section to `npm install -g nile-lang`, show the real `nile run hello.nile` example, add a Docs page listing the syntax (variables, functions, loops, lists, objects, web requests), and keep the existing dark teal design.

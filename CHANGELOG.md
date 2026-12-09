@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Added list comprehensions with nested loops, multiple filters, local loop-variable scope and sequential `await`.
+- Added `to_object(pairs)` for creating objects from list comprehensions; object comprehensions are planned.
+- Added gradual type checking for comprehension element/iterable types and narrowing in filters.
 - Added Go-style `spawn` concurrency with `Task[T]` and `await` for async and ordinary functions.
 - Added `all`, `all_results`, and `race` task coordination helpers; `sleep(ms)` now returns a task.
 - Deferred synchronous task-start errors until await and added clear reporting for failed, unawaited tasks.
@@ -32,7 +35,7 @@
 ## 0.6.0 - 2026-12-09
 - Added imports between Nile files with public-name visibility and relative paths.
 - Added module caching, circular-import diagnostics and single-file builds.
-- Added the standard library for text, lists, objects, math, time, JSON and files; see [docs/STDLIB.md](https://github.com/mbabaziblessing/nile/blob/main/docs/STDLIB.md).
+- Added the standard library for text, lists, objects, math, time, JSON and files; see [docs/STDLIB.md](https://github.com/nile-lang/nile/blob/main/docs/STDLIB.md).
 - Added the `in` and `not in` operators for strings, lists and object keys.
 - Added Node built-in and npm package imports, including named import aliases and ESM package loading.
 - Fixed CLI version output and usage text to read the version from package.json.

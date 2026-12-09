@@ -2,12 +2,54 @@
 
 const { diagnostic } = require('./errors');
 
+function identifierNames(ast, initialNames) {
+  const names = new Set(initialNames || []);
+  const collect = (value) => {
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      value.forEach(collect);
+      return;
+    }
+    if (typeof value.name === 'string') names.add(value.name);
+    if (Array.isArray(value.params)) value.params.forEach((name) => names.add(name));
+    if (Array.isArray(value.bindings)) value.bindings.forEach((name) => names.add(name));
+    Object.values(value).forEach(collect);
+  };
+  collect(ast);
+  return names;
+}
+
+function keywordIdentifierMap(ast, initialNames) {
+  const names = identifierNames(ast, initialNames);
+  const mapped = new Map();
+  if (names.has('for')) {
+    let name = '__nile_for';
+    let index = 0;
+    while (names.has(name)) name = '__nile_for_' + (++index);
+    mapped.set('for', name);
+  }
+  return mapped;
+}
+
+function javascriptIdentifier(name, ast, initialNames) {
+  return keywordIdentifierMap(ast, initialNames).get(name) || name;
+}
+
 const PRELUDE = `function len(x) { return typeof x === 'object' && x !== null && !Array.isArray(x) ? Object.keys(x).length : x.length; }
 function range(a, b) { if (b === undefined) { b = a; a = 0; } var r = []; for (var i = a; i < b; i++) r.push(i); return r; }
 function str(x) { return String(x); }
 function num(x) { return Number(x); }
 function keys(o) { return Object.keys(o); }
 function values(o) { return Object.values(o); }
+function to_object(pairs) {
+  var object = {};
+  pairs.forEach(function (pair) {
+    Object.defineProperty(object, String(pair[0]), {
+      value: pair[1], writable: true, enumerable: true, configurable: true
+    });
+  });
+  return object;
+}
 function to_json(x) { return JSON.stringify(x, null, 2); }
 function from_json(text) {
   try { return JSON.parse(text); }
@@ -303,20 +345,13 @@ class Generator {
     return this.scopes[this.scopes.length - 1].has(name);
   }
 
+  identifierName(name) {
+    return this.keywordIdentifiers.get(name) || name;
+  }
+
   generate(ast) {
-    const collectNames = (value) => {
-      if (!value || typeof value !== 'object') return;
-      if (Array.isArray(value)) {
-        value.forEach(collectNames);
-        return;
-      }
-      if (typeof value.name === 'string') this.usedNames.add(value.name);
-      if (Array.isArray(value.params)) value.params.forEach((name) => this.usedNames.add(name));
-      if (Array.isArray(value.bindings)) value.bindings.forEach((name) => this.usedNames.add(name));
-      Object.values(value).forEach(collectNames);
-    };
-    this.usedNames = new Set(this.scopes[0]);
-    collectNames(ast);
+    this.usedNames = identifierNames(ast, this.scopes[0]);
+    this.keywordIdentifiers = keywordIdentifierMap(ast, this.scopes[0]);
     for (const statement of ast.body) {
       if (statement.type === 'ClassDeclaration') this.classNames.add(statement.name);
     }
@@ -342,9 +377,9 @@ class Generator {
         }
         if (node.operator === '=' && !this.isDeclared(node.name)) {
           this.scopes[this.scopes.length - 1].add(node.name);
-          return [pad + 'var ' + node.name + ' = ' + value + ';'];
+          return [pad + 'var ' + this.identifierName(node.name) + ' = ' + value + ';'];
         }
-        return [pad + node.name + ' ' + node.operator + ' ' + value + ';'];
+        return [pad + this.identifierName(node.name) + ' ' + node.operator + ' ' + value + ';'];
       }
       case 'FunctionDeclaration': {
         this.scopes[this.scopes.length - 1].add(node.name);
@@ -522,6 +557,73 @@ class Generator {
     return name;
   }
 
+  findExpressionNode(node, type) {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const found = this.findExpressionNode(item, type);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (node.type === type) return node;
+    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') return null;
+    for (const value of Object.values(node)) {
+      const found = this.findExpressionNode(value, type);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  listComprehension(node) {
+    const awaited = this.findExpressionNode(node, 'AwaitExpression');
+    const outerContext = this.asyncStack[this.asyncStack.length - 1];
+    if (awaited && outerContext === 'fn') {
+      const token = awaited.token;
+      throw diagnostic(
+        token.line,
+        token.column,
+        "'await' can only be used inside an 'async fn' or at the top level of the file",
+        this.source,
+        "move 'await' into an 'async fn' or remove it",
+      );
+    }
+
+    const items = this.uniqueName('__nile_comprehension');
+    const names = new Set();
+    for (const clause of node.clauses) {
+      if (clause.kind === 'for') names.add(clause.name);
+    }
+    this.scopes.push(names);
+    this.asyncStack.push(awaited ? 'asyncfn' : 'fn');
+
+    const emitClauses = (index) => {
+      if (index >= node.clauses.length) {
+        return items + '.push(' + this.expression(node.element) + ');';
+      }
+      const clause = node.clauses[index];
+      if (clause.kind === 'if') {
+        return 'if (' + this.expression(clause.condition) + ') {'
+          + emitClauses(index + 1) + '}';
+      }
+      if (clause.iterable.type === 'BinaryExpression' && clause.iterable.operator === '..') {
+        const start = this.expression(clause.iterable.left);
+        const end = this.expression(clause.iterable.right);
+        return 'for (var ' + clause.name + ' = ' + start + '; ' + clause.name + ' <= ' + end
+          + '; ' + clause.name + '++) {' + emitClauses(index + 1) + '}';
+      }
+      return 'for (var ' + clause.name + ' of ' + this.expression(clause.iterable) + ') {'
+        + emitClauses(index + 1) + '}';
+    };
+
+    const clauses = emitClauses(0);
+    this.asyncStack.pop();
+    this.scopes.pop();
+    const body = 'var ' + items + ' = []; ' + clauses + ' return ' + items + ';';
+    const functionExpression = (awaited ? 'async ' : '') + '() => {' + body + '}';
+    return (awaited ? '(await ' : '') + '(' + functionExpression + ')()' + (awaited ? ')' : '');
+  }
+
   generateClass(node, pad, indent) {
     this.classNames.add(node.name);
     this.scopes[this.scopes.length - 1].add(node.name);
@@ -570,7 +672,7 @@ class Generator {
         if (node.name === 'false') return 'false';
         if (node.name === 'none') return 'null';
         if (node.name === 'self' && this.classContexts.length) return 'this';
-        return node.name;
+        return this.identifierName(node.name);
       case 'SuperExpression':
         if (!this.classContexts.length || !this.classContexts[this.classContexts.length - 1].parent) {
           this.codegenError(node, 'super can only be used inside a subclass method', 'use super only inside a method of a subclass');
@@ -638,6 +740,8 @@ class Generator {
       }
       case 'ListExpression':
         return '[' + node.elements.map((element) => this.expression(element)).join(', ') + ']';
+      case 'ListComprehension':
+        return this.listComprehension(node);
       case 'ObjectExpression':
         return '{' + node.properties.map((property) => {
           const key = property.key.type === 'Identifier'
@@ -673,4 +777,4 @@ function generate(ast, source = '', initialNames = [], initialClasses = []) {
   return new Generator(source, initialNames, initialClasses).generate(ast);
 }
 
-module.exports = { generate, PRELUDE };
+module.exports = { generate, PRELUDE, javascriptIdentifier };

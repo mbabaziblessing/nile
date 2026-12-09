@@ -1,5 +1,5 @@
 # web.nile: make a web request to the GitHub API
-response = await get("https://api.github.com/repos/mbabaziblessing/nile")
+response = await get("https://api.github.com/repos/nile-lang/nile")
 
 if response.ok:
     print("repo:", response.data.full_name)
@@ -12,4 +12,4 @@ async fn repo_description(owner, name):
     r = await get("https://api.github.com/repos/" + owner + "/" + name)
     return r.data.description
 
-print("description:", await repo_description("mbabaziblessing", "nile"))
+print("description:", await repo_description("nile-lang", "nile"))

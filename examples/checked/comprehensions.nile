@@ -1,0 +1,31 @@
+type User:
+    name: string
+
+maybe_user: User? = User("Ann")
+users: list[User?] = [maybe_user, none]
+names: list[string] = [user.name for user in users if user != none]
+
+outside: number = 9
+selected: list[number] = [outside for outside in range(3) if outside > 0]
+squares: list[number] = [
+    n * n
+    for n in range(5)
+    if n != 2
+]
+inclusive: list[number] = [n for n in 1..3]
+
+lengths = to_object([[name, len(name)] for name in names])
+object_keys: list[string] = [key for key in keys(lengths)]
+
+async fn doubled(n: number) -> number:
+    await sleep(20)
+    return n * 2
+
+async fn collect() -> list[number]:
+    return [await doubled(n) for n in [1, 2, 3]]
+
+print(join(names, ","))
+print(join(selected, ","))
+print(join(squares, ","))
+print(lengths.Ann)
+print(join(await collect(), ","))

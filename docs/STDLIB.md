@@ -31,8 +31,11 @@ These functions are available in every Nile program without an import.
 | `filter(list, fn)` | Returns items for which a function returns a truthy value. | `print(filter([1, 2], positive))` |
 | `find(list, fn)` | Returns the first matching item, or `none` if there is no match. | `print(find([1, 2], positive))` |
 | `values(obj)` | Returns an object's values as a list in property order. | `print(values({name: "Ann"}))` |
+| `to_object(pairs)` | Builds an object from a list of `[key, value]` pairs. | `lookup = to_object([[name, len(name)] for name in names])` |
 
 Define `double` and other callback functions with `fn name(item): ...`.
+Use `to_object` with a list comprehension when building an object dynamically;
+object comprehensions are planned.
 
 ## Equality
 

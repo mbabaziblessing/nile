@@ -64,6 +64,7 @@ nile check hello.nile
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
 - Built-in `Result[T, E]`, `Ok`/`Err`, Result helpers, and postfix `?` error propagation
 - Go-style concurrency with `spawn`, `Task[T]`, `await`, `all`, `all_results`, and `race`
+- List comprehensions with nested loops, filters, and sequential `await`; use `to_object` for dynamic objects
 - Gradual type checking with `nile check`, `nile check --json`, and `nile run --check`
 - Optional type annotations and square-bracket generic syntax
 - Async/await and HTTP helpers
@@ -71,6 +72,14 @@ nile check hello.nile
 - Standard library for text, lists, objects, math, time, JSON and files
 - Line-aware compile errors with source excerpts and suggestions
 - Single-file JavaScript builds for Nile modules
+
+List comprehensions support nested loops, filters and sequential `await`:
+
+```nile
+squares = [n * n for n in range(5)]
+even_squares = [n * n for n in range(10) if n % 2 == 0]
+lengths = to_object([[name, len(name)] for name in names])
+```
 
 Record and enum values display as readable text. Use `equals(a, b)` for
 deep content comparison; `==` continues to compare lists, objects, records and
@@ -116,11 +125,11 @@ patterns are not supported yet.
 
 ## Documentation
 
-- [Standard library](https://github.com/mbabaziblessing/nile/blob/main/docs/STDLIB.md)
-- [Type syntax](https://github.com/mbabaziblessing/nile/blob/main/docs/TYPES.md)
-- [Language design](https://github.com/mbabaziblessing/nile/blob/main/docs/DESIGN.md)
-- [Roadmap](https://github.com/mbabaziblessing/nile/blob/main/docs/ROADMAP.md)
-- [Changelog](https://github.com/mbabaziblessing/nile/blob/main/CHANGELOG.md)
+- [Standard library](https://github.com/nile-lang/nile/blob/main/docs/STDLIB.md)
+- [Type syntax](https://github.com/nile-lang/nile/blob/main/docs/TYPES.md)
+- [Language design](https://github.com/nile-lang/nile/blob/main/docs/DESIGN.md)
+- [Roadmap](https://github.com/nile-lang/nile/blob/main/docs/ROADMAP.md)
+- [Changelog](https://github.com/nile-lang/nile/blob/main/CHANGELOG.md)
 
 Run `nile check hello.nile` to check a program without executing it, use
 `nile check --json hello.nile` for editor-friendly diagnostics, or use
@@ -129,4 +138,4 @@ Run `nile check hello.nile` to check a program without executing it, use
 ## VS Code extension
 
 The Nile VS Code extension provides syntax highlighting, indentation support,
-and snippets for `.nile` files. See the [extension installation instructions](https://github.com/mbabaziblessing/nile/blob/main/editors/vscode/README.md).
+and snippets for `.nile` files. See the [extension installation instructions](https://github.com/nile-lang/nile/blob/main/editors/vscode/README.md).

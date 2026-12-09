@@ -46,7 +46,7 @@ test('extension manifest contributes the Nile language, grammar and snippets', (
     && item.path === './snippets/nile.json'));
 
   const snippets = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'snippets/nile.json'), 'utf8'));
-  for (const prefix of ['fn', 'class', 'enum', 'match', 'for', 'if', 'import', 'spawn']) {
+  for (const prefix of ['fn', 'class', 'enum', 'match', 'for', 'if', 'import', 'spawn', 'comprehension']) {
     assert.ok(Object.values(snippets).some((snippet) => snippet.prefix === prefix), `missing ${prefix} snippet`);
   }
 });
@@ -92,6 +92,17 @@ test('TextMate grammar highlights spawn only when used as a prefix', () => {
   const spawnRegex = new RegExp(spawnPattern.match);
   assert.match('spawn fetch_page(url)', spawnRegex);
   assert.doesNotMatch('spawn = 1', spawnRegex);
+});
+
+test('TextMate grammar highlights comprehension clauses as keywords', () => {
+  const grammar = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'syntaxes/nile.tmLanguage.json'), 'utf8'));
+  const keywordPattern = grammar.patterns.find((pattern) => pattern.name === 'keyword.control.nile'
+    && new RegExp(pattern.match).test('for'));
+  assert.ok(keywordPattern, 'missing keyword grammar rule');
+  const keywordRegex = new RegExp(keywordPattern.match);
+  for (const word of ['for', 'in', 'if']) {
+    assert.match(`[value ${word} item in items ${word} ready]`, keywordRegex, `missing ${word} keyword`);
+  }
 });
 
 test('main npm package does not include editors', () => {

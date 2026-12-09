@@ -56,4 +56,4 @@ items = [1, 2, 3]
 
 ## Git
 - Work on `main` in small commits with clear messages, for example `Nile 0.4: string interpolation`.
-- The repo is https://github.com/mbabaziblessing/nile. Do not change the git author email.
+- The repo is https://github.com/nile-lang/nile. Do not change the git author email.

@@ -112,6 +112,18 @@ function fieldsFor(type) {
   return null;
 }
 
+function iterableItem(type) {
+  if (!type || type.kind === 'any') return { item: any, valid: true };
+  if (type.kind === 'list') return { item: type.item, valid: true };
+  if (type.kind === 'string') return { item: string, valid: true };
+  if (type.kind === 'union') {
+    const members = type.members.map(iterableItem);
+    if (members.some((member) => !member.valid)) return { item: any, valid: false };
+    return { item: unionOf(members.map((member) => member.item)), valid: true };
+  }
+  return { item: any, valid: false };
+}
+
 function compatible(actual, expected) {
   if (isAny(actual) || isAny(expected)) return true;
   if (actual.kind === 'union') {
@@ -1195,6 +1207,41 @@ class Checker {
     return bool;
   }
 
+  inferListComprehension(node) {
+    const scope = new Map();
+    const narrowing = new Map();
+    this.scopes.push(scope);
+    try {
+      for (const clause of node.clauses) {
+        if (clause.kind === 'for') {
+          const iterableType = this.infer(clause.iterable);
+          const item = clause.iterable.type === 'BinaryExpression' && clause.iterable.operator === '..'
+            ? { item: number, valid: true }
+            : iterableItem(iterableType);
+          if (!item.valid) {
+            this.addProblem(
+              tokenOf(clause.iterable) || clause.token,
+              `list comprehension cannot iterate over ${displayType(iterableType)}`,
+              'use a list, text, range, or keys(object) as the iterable',
+            );
+          }
+          scope.set(clause.name, { type: item.item });
+        } else {
+          this.withNarrowing(narrowing, () => this.infer(clause.condition));
+          for (const [name, type] of this.narrowFrom(clause.condition, true)) {
+            const previous = narrowing.get(name);
+            if (!previous || compatible(type, previous)) narrowing.set(name, type);
+            else if (!compatible(previous, type)) narrowing.set(name, any);
+          }
+        }
+      }
+      const elementType = this.withNarrowing(narrowing, () => this.infer(node.element));
+      return { kind: 'list', item: elementType };
+    } finally {
+      this.scopes.pop();
+    }
+  }
+
   infer(node) {
     if (!node) return any;
     switch (node.type) {
@@ -1217,6 +1264,8 @@ class Checker {
       }
       case 'ListExpression':
         return { kind: 'list', item: unionOf(node.elements.map((element) => this.infer(element))) };
+      case 'ListComprehension':
+        return this.inferListComprehension(node);
       case 'ObjectExpression': {
         const fields = {};
         for (const property of node.properties) {

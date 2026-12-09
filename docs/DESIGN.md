@@ -104,6 +104,10 @@ function call and returns a `Task[T]`; `await` retrieves its result. The
 `all`, `all_results`, and `race` helpers coordinate task lists. A failed task
 that is never awaited reports a Nile error instead of a raw Node rejection.
 
+List comprehensions are implemented in 0.9 step C, including nested `for`
+clauses, filters, and sequential `await`. Object comprehensions are planned;
+use a list comprehension with `to_object(pairs)` in the meantime.
+
 ## Tooling (what makes a language usable by many people)
 - `nile run`, `nile run --check`, `nile build`, `nile check`, `nile test`, `nile fmt`, `nile repl`, `nile init`
 - Source maps, so errors point at `.nile` lines even in the JavaScript output

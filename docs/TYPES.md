@@ -176,6 +176,25 @@ type, so the checker reports only mismatches it can establish. Types are
 inferred from literals, lists, objects, assignments, records, enums, classes,
 and calls to annotated or generic functions.
 
+List comprehensions have type `list[T]`, where `T` is inferred from the
+element expression. The loop variable is local to the comprehension and gets
+the iterable's item type: `list[T]` yields `T`, text yields `string`, ranges
+yield `number`, and `any` yields `any`. Known non-iterable types are reported.
+Filters are checked like other expressions; supported none-narrowing applies
+to the element and later clauses after a true filter.
+
+```nile
+items: list[number] = [n * n for n in range(5) if n != 2]
+names: list[string] = [user.name for user in users if user != none]
+lengths = to_object([[name, len(name)] for name in names])
+```
+
+`await` inside a list comprehension is evaluated one item at a time and is
+allowed at top level or inside an async function. Postfix `?` is not supported
+inside a comprehension because it would return from the enclosing function
+mid-iteration; handle the Result outside the comprehension. Object
+comprehensions are planned; use `to_object` with a list comprehension.
+
 The checker reports:
 
 - Incompatible initial values for annotated variables.

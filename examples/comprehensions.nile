@@ -1,0 +1,41 @@
+for = 17
+single = [for]
+print(single[0])
+
+outside = 9
+same_name = [outside for outside in [1, 2]]
+print(outside)
+
+squares = [n * n for n in range(5)]
+evens = [n for n in range(10) if n > 1 if n % 2 == 0]
+nested = [x * y for x in [1, 2] for y in [2, 3] if x != y]
+letters = [letter for letter in "nile"]
+inclusive = [n for n in 1..5]
+print(join(squares, ","))
+print(join(evens, ","))
+print(join(nested, ","))
+print(join(letters, ","))
+print(join(inclusive, ","))
+
+names = ["Ann", "Bo", "Cy"]
+lengths = to_object([[name, len(name)] for name in names])
+print(lengths.Ann, lengths.Bo, lengths.Cy)
+object_keys = [key for key in keys(lengths)]
+print(join(object_keys, ","))
+
+multi_line = [
+    n * n
+    for n in range(6)
+    if n > 2
+]
+print(join(multi_line, ","))
+
+async fn doubled(n: number) -> number:
+    await sleep(20)
+    print("finished {n}")
+    return n * 2
+
+async fn collect():
+    return [await doubled(n) for n in [1, 2, 3]]
+
+print(join(await collect(), ","))

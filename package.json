@@ -9,7 +9,7 @@
   "keywords": ["nile", "programming-language", "language", "compiler", "transpiler", "javascript"],
   "author": "Mbabazi Blessing",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+https://github.com/mbabaziblessing/nile.git" },
-  "homepage": "https://github.com/mbabaziblessing/nile#readme",
-  "bugs": { "url": "https://github.com/mbabaziblessing/nile/issues" }
+  "repository": { "type": "git", "url": "git+https://github.com/nile-lang/nile.git" },
+  "homepage": "https://github.com/nile-lang/nile#readme",
+  "bugs": { "url": "https://github.com/nile-lang/nile/issues" }
 }

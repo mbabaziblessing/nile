@@ -67,5 +67,12 @@
       "${1:task} = spawn ${2:function_name}(${3:arguments})"
     ],
     "description": "Start a Nile function call as a task"
+  },
+  "List comprehension": {
+    "prefix": "comprehension",
+    "body": [
+      "[${1:expression} for ${2:item} in ${3:items} if ${4:condition}]"
+    ],
+    "description": "Create a Nile list comprehension"
   }
 }

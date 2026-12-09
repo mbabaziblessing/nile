@@ -1,0 +1,1 @@
+values = [parse(value)? for value in inputs]

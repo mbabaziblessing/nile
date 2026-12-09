@@ -67,6 +67,7 @@ const stdlibTypes = Object.freeze({
   keys: signature([any], list(string)),
   values: signature([any], list(any)),
   to_json: signature([any], string),
+  to_object: signature([list(list(any))], { kind: 'map', key: string, value: any }),
   from_json: signature([string], any),
   upper: signature([string], string),
   lower: signature([string], string),
