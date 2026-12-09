@@ -5,8 +5,8 @@ const { diagnostic } = require('./errors');
 /*
 AST node shapes:
   Program: { type: 'Program', body: Statement[] }
-  Assignment: { type: 'Assignment', name: string, operator: string, value: Expression, annotation?: TypeExpression }
-  FunctionDeclaration: { type: 'FunctionDeclaration', name, params, paramTypes, paramTokens, returnType, typeParameters, async, body }
+  Assignment: { type: 'Assignment', name: string, operator: string, value: Expression, annotation?: TypeExpression, token? }
+  FunctionDeclaration: { type: 'FunctionDeclaration', name, params, paramTypes, paramTokens, returnType, typeParameters, async, body, token }
   ClassDeclaration: { type: 'ClassDeclaration', name, parent: string|null, methods: FunctionDeclaration[] }
   TypeDeclaration: { type: 'TypeDeclaration', name, fields: [{name, annotation: TypeExpression|null, defaultValue, hasDefault, token}], token }
   TypeAliasDeclaration: { type: 'TypeAliasDeclaration', name, value: TypeExpression, token }
@@ -26,7 +26,7 @@ AST node shapes:
   IfStatement: { type: 'IfStatement', test, consequent, elifs: [{test, consequent}], alternate }
   WhileStatement: { type: 'WhileStatement', test, body }
   ForStatement: { type: 'ForStatement', name, iterable, inclusive, body }
-  ReturnStatement: { type: 'ReturnStatement', argument: Expression|null }
+  ReturnStatement: { type: 'ReturnStatement', argument: Expression|null, token }
   BreakStatement/ContinueStatement: { type }
   ExpressionStatement: { type: 'ExpressionStatement', expression }
   BinaryExpression: { type: 'BinaryExpression', operator, left, right }
@@ -41,6 +41,7 @@ AST node shapes:
   ListExpression: { type: 'ListExpression', elements }
   ObjectExpression: { type: 'ObjectExpression', properties: [{key, value}] }
   InterpolatedString: { type:'InterpolatedString', parts:[{type:'Text',value}|{type:'Expression',expression}] }
+  Expression nodes retain source tokens where needed for diagnostics.
 */
 
 const { lex } = require('./lexer');
@@ -234,7 +235,7 @@ class Parser {
         this.advance();
         const operator = this.advance().value;
         const value = this.parseExpression();
-        return { type: 'Assignment', name: nameToken.value, operator, value };
+        return { type: 'Assignment', name: nameToken.value, operator, value, token: nameToken };
       }
       if (next && (next.type === 'DOT' || next.type === 'LBRACKET')) {
         const target = this.parsePostfix();
@@ -242,7 +243,7 @@ class Parser {
             ['=', '+=', '-=', '*=', '/='].includes(this.current().value)) {
           const operator = this.advance().value;
           const value = this.parseExpression();
-          return { type: 'Assignment', target, operator, value };
+          return { type: 'Assignment', target, operator, value, token: target.token };
         }
         return { type: 'ExpressionStatement', expression: target };
       }
@@ -703,6 +704,7 @@ class Parser {
       typeParameters,
       async: isAsync,
       body: this.parseBlock(),
+      token: name,
     };
   }
 
@@ -750,11 +752,11 @@ class Parser {
   }
 
   parseReturn() {
-    this.advance();
+    const token = this.advance();
     if (this.current() && !['NEWLINE', 'EOF', 'DEDENT'].includes(this.current().type)) {
-      return { type: 'ReturnStatement', argument: this.parseExpression() };
+      return { type: 'ReturnStatement', argument: this.parseExpression(), token };
     }
-    return { type: 'ReturnStatement', argument: null };
+    return { type: 'ReturnStatement', argument: null, token };
   }
 
   parseExpression() {
@@ -784,24 +786,27 @@ class Parser {
     let left = this.parseAdditive();
     while (this.current()) {
       let operator;
+      let operatorToken;
       if (
         this.isOperator('==') || this.isOperator('!=') || this.isOperator('<') ||
         this.isOperator('>') || this.isOperator('<=') || this.isOperator('>=')
       ) {
-        operator = this.advance().value;
+        operatorToken = this.advance();
+        operator = operatorToken.value;
       } else if (this.matchKeyword('in')) {
         operator = 'in';
+        operatorToken = this.tokens[this.index - 1];
       } else if (
         this.current().type === 'KEYWORD' && this.current().value === 'not' &&
         this.peek() && this.peek().type === 'KEYWORD' && this.peek().value === 'in'
       ) {
-        this.advance();
+        operatorToken = this.advance();
         this.advance();
         operator = 'not in';
       } else {
         break;
       }
-      left = { type: 'BinaryExpression', operator, left, right: this.parseAdditive() };
+      left = { type: 'BinaryExpression', operator, left, right: this.parseAdditive(), token: operatorToken };
     }
     return left;
   }
@@ -809,12 +814,14 @@ class Parser {
   parseAdditive() {
     let left = this.parseMultiplicative();
     while (this.isOperator('+') || this.isOperator('-')) {
-      const operator = this.advance().value;
-      left = { type: 'BinaryExpression', operator, left, right: this.parseMultiplicative() };
+      const token = this.advance();
+      const operator = token.value;
+      left = { type: 'BinaryExpression', operator, left, right: this.parseMultiplicative(), token };
     }
     if (this.isOperator('..')) {
-      const operator = this.advance().value;
-      left = { type: 'BinaryExpression', operator, left, right: this.parseMultiplicative() };
+      const token = this.advance();
+      const operator = token.value;
+      left = { type: 'BinaryExpression', operator, left, right: this.parseMultiplicative(), token };
     }
     return left;
   }
@@ -822,8 +829,9 @@ class Parser {
   parseMultiplicative() {
     let left = this.parseUnary();
     while (this.isOperator('*') || this.isOperator('/') || this.isOperator('%')) {
-      const operator = this.advance().value;
-      left = { type: 'BinaryExpression', operator, left, right: this.parseUnary() };
+      const token = this.advance();
+      const operator = token.value;
+      left = { type: 'BinaryExpression', operator, left, right: this.parseUnary(), token };
     }
     return left;
   }
@@ -831,11 +839,12 @@ class Parser {
   parseUnary() {
     if (this.match('KEYWORD', 'new')) return this.parsePostfixTail(this.parseNew());
     if (this.isOperator('-')) {
-      const operator = this.advance().value;
-      return { type: 'UnaryExpression', operator, argument: this.parseUnary() };
+      const token = this.advance();
+      return { type: 'UnaryExpression', operator: token.value, argument: this.parseUnary(), token };
     }
-    if (this.match('IDENTIFIER', 'await')) {
-      return { type: 'AwaitExpression', argument: this.parseUnary() };
+    if (this.current().type === 'IDENTIFIER' && this.current().value === 'await') {
+      const token = this.advance();
+      return { type: 'AwaitExpression', argument: this.parseUnary(), token };
     }
     return this.parsePostfix();
   }
@@ -848,11 +857,17 @@ class Parser {
         const property = this.current();
         if (!property || property.type !== 'IDENTIFIER') this.error(property, 'expected a property name after .');
         this.advance();
-        callee = { type: 'MemberExpression', object: callee, property: { type: 'Identifier', name: property.value }, computed: false };
+        callee = {
+          type: 'MemberExpression',
+          object: callee,
+          property: { type: 'Identifier', name: property.value, token: property },
+          computed: false,
+          token: property,
+        };
       } else if (this.match('LBRACKET')) {
         const property = this.parseExpression();
         if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after index expression");
-        callee = { type: 'MemberExpression', object: callee, property, computed: true };
+        callee = { type: 'MemberExpression', object: callee, property, computed: true, token: property.token || property };
       } else {
         break;
       }
@@ -867,7 +882,7 @@ class Parser {
         break;
       }
     }
-    return { type: 'NewExpression', callee, arguments: args };
+    return { type: 'NewExpression', callee, arguments: args, token: calleeToken };
   }
 
   parsePostfix() {
@@ -876,6 +891,7 @@ class Parser {
 
   parsePostfixTail(expression) {
     while (true) {
+      const callToken = this.current();
       if (this.match('LPAREN')) {
         if (expression.type === 'SuperExpression') {
           const context = this.classStack[this.classStack.length - 1];
@@ -892,16 +908,22 @@ class Parser {
             break;
           }
         }
-        expression = { type: 'CallExpression', callee: expression, arguments: args };
+        expression = { type: 'CallExpression', callee: expression, arguments: args, token: callToken };
       } else if (this.match('LBRACKET')) {
         const property = this.parseExpression();
         if (!this.match('RBRACKET')) this.error(this.current(), "expected ']' after index expression");
-        expression = { type: 'MemberExpression', object: expression, property, computed: true };
+        expression = { type: 'MemberExpression', object: expression, property, computed: true, token: property.token || property };
       } else if (this.match('DOT')) {
         const property = this.current();
         if (!property || property.type !== 'IDENTIFIER') this.error(property, 'expected a property name after .');
         this.advance();
-        expression = { type: 'MemberExpression', object: expression, property: { type: 'Identifier', name: property.value }, computed: false };
+        expression = {
+          type: 'MemberExpression',
+          object: expression,
+          property: { type: 'Identifier', name: property.value, token: property },
+          computed: false,
+          token: property,
+        };
       } else {
         break;
       }
@@ -915,12 +937,12 @@ class Parser {
 
     if (token.type === 'NUMBER') {
       this.advance();
-      return { type: 'Literal', value: Number(token.value) };
+      return { type: 'Literal', value: Number(token.value), token };
     }
     if (token.type === 'STRING') {
       this.advance();
       if (this.isSingleQuotedString(token)) {
-        return { type: 'Literal', value: token.value };
+        return { type: 'Literal', value: token.value, token };
       }
       return this.parseInterpolatedString([{ type: 'Text', value: token.value }], token);
     }
@@ -936,13 +958,13 @@ class Parser {
         return { type: 'SuperExpression', token };
       }
       this.advance();
-      return { type: 'Identifier', name: token.value, ...(token.value === 'self' ? { token } : {}) };
+      return { type: 'Identifier', name: token.value, token };
     }
     if (token.type === 'KEYWORD') {
       if (['true', 'false', 'none'].includes(token.value)) {
         this.advance();
         const value = token.value === 'true' ? true : token.value === 'false' ? false : null;
-        return { type: 'Literal', value };
+        return { type: 'Literal', value, token };
       }
     }
     if (this.match('LPAREN')) {
@@ -951,6 +973,7 @@ class Parser {
       return expression;
     }
     if (this.match('LBRACKET')) {
+      const openingToken = this.tokens[this.index - 1];
       const elements = [];
       if (!this.match('RBRACKET')) {
         while (true) {
@@ -960,9 +983,10 @@ class Parser {
           break;
         }
       }
-      return { type: 'ListExpression', elements };
+      return { type: 'ListExpression', elements, token: openingToken };
     }
     if (this.match('LBRACE')) {
+      const openingToken = this.tokens[this.index - 1];
       const properties = [];
       if (!this.match('RBRACE')) {
         while (true) {
@@ -970,8 +994,8 @@ class Parser {
           if (!key || (key.type !== 'IDENTIFIER' && key.type !== 'STRING')) this.error(key, 'expected an object key');
           this.advance();
           const keyNode = key.type === 'STRING'
-            ? { type: 'Literal', value: key.value }
-            : { type: 'Identifier', name: key.value };
+            ? { type: 'Literal', value: key.value, token: key }
+            : { type: 'Identifier', name: key.value, token: key };
           if (!this.match('COLON')) this.error(this.current(), "expected ':' after object key");
           properties.push({ key: keyNode, value: this.parseExpression() });
           if (this.match('COMMA')) continue;
@@ -979,13 +1003,13 @@ class Parser {
           break;
         }
       }
-      return { type: 'ObjectExpression', properties };
+      return { type: 'ObjectExpression', properties, token: openingToken };
     }
 
     this.error(token, `unexpected token '${token.value}'`);
   }
 
-  parseInterpolatedString(parts) {
+  parseInterpolatedString(parts, token) {
     while (this.current() && this.current().type === 'INTERPOLATION_START') {
       this.advance();
       const expression = this.parseExpression();
@@ -999,7 +1023,7 @@ class Parser {
         break;
       }
     }
-    return { type: 'InterpolatedString', parts };
+    return { type: 'InterpolatedString', parts, token };
   }
 }
 

@@ -230,4 +230,6 @@ test('CLI version and help show package version and usage', () => {
   assert.match(help.stdout, /Usage:/);
   assert.match(help.stdout, /--version/);
   assert.match(help.stdout, /--help/);
+  assert.match(help.stdout, /nile check <file\.nile>/);
+  assert.match(help.stdout, /nile run --check <file>/);
 });

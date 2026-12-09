@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { compileFile } = require('./compiler');
+const { checkFile } = require('./checker');
 const { version } = require('../package.json');
 
 const args = process.argv.slice(2);
@@ -15,7 +16,26 @@ Usage:
   nile --version           show the Nile version
   nile --help              show this help
   nile run <file.nile>     run a Nile program
+  nile run --check <file>  check a Nile program before running it
+  nile check <file.nile>   check a Nile program without running it
   nile build <file.nile>   compile to JavaScript (writes <file>.js)`);
+}
+
+function printCheckResult(problems, filename) {
+  for (const problem of problems) {
+    const formatted = problem.formatted || problem.message;
+    const prefix = problem.filename && formatted.startsWith(problem.filename + ':')
+      ? ''
+      : (problem.filename || filename) + ': ';
+    console.error(prefix + formatted);
+  }
+  if (problems.length === 0) {
+    console.log('No problems found.');
+    return true;
+  }
+  const noun = problems.length === 1 ? 'problem' : 'problems';
+  console.error(`Found ${problems.length} ${noun} in 1 file.`);
+  return false;
 }
 
 if (command === '--version' || command === '-v') {
@@ -26,15 +46,30 @@ if (command === '--help' || command === '-h') {
   usage();
   process.exit(0);
 }
-if (!['run', 'build'].includes(command) || !file) {
+const runWithCheck = command === 'run' && file === '--check';
+const targetFile = runWithCheck ? args[2] : file;
+if (command === 'check') {
+  if (!file) {
+    usage();
+    process.exit(1);
+  }
+  const problems = checkFile(file);
+  if (!printCheckResult(problems, file)) process.exit(1);
+  process.exit(0);
+}
+if (!['run', 'build'].includes(command) || !targetFile) {
   usage();
   process.exit(command ? 1 : 0);
 }
 
 try {
-  const outFile = path.join(path.dirname(file), path.basename(file, '.nile') + '.js');
+  if (runWithCheck) {
+    const problems = checkFile(targetFile);
+    if (!printCheckResult(problems, targetFile)) process.exit(1);
+  }
+  const outFile = path.join(path.dirname(targetFile), path.basename(targetFile, '.nile') + '.js');
   const options = command === 'build' ? { packageBase: path.resolve(outFile) } : {};
-  const js = compileFile(path.resolve(file), options);
+  const js = compileFile(path.resolve(targetFile), options);
   if (command === 'run') {
     new Function('require', js)(require);
   } else {

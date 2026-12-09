@@ -1,7 +1,8 @@
 # Changelog
 
 ## Unreleased
-- Added parsed, erased type annotations, type aliases, union/optional/object/function types and square-bracket generics; checking is next.
+- Added the gradual core type checker and the `nile check` / `nile run --check` commands.
+- Added parsed, erased type annotations, type aliases, union/optional/object/function types and square-bracket generics.
 - Added a VS Code extension for Nile syntax highlighting, indentation and snippets.
 
 ## 0.7.0 - 2026-12-09

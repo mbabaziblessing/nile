@@ -1,8 +1,7 @@
 # Nile types
 
-Type annotations are parsed and stored in the syntax tree, but they do not
-affect generated JavaScript or runtime behavior yet. Type checking is planned
-for the next step (0.8 step B).
+Type annotations are parsed and stored in the syntax tree, but do not affect
+generated JavaScript or runtime behavior.
 
 ## Parameter, return and variable annotations
 
@@ -88,4 +87,37 @@ enum Reply:
 Record and enum declarations still generate their runtime values. Type aliases,
 parameter/return annotations, and variable annotations are erased from
 generated JavaScript; they do not validate values or change program output in
-this step.
+the compiler.
+
+## `nile check`
+
+`nile check file.nile` checks a program without running it. `nile run --check
+file.nile` checks first and stops before execution if it finds problems.
+Diagnostics include the source line, column, caret and a suggestion; checking
+reports up to 50 problems.
+
+The checker is gradual: unannotated variables and parameters have type `any`,
+so they do not produce type errors. It infers types from literals, lists,
+objects, assignments and calls to annotated functions. It checks annotated
+variable values, user-function call arity and annotated arguments, annotated
+return values, selected arithmetic and comparison operators, and unknown names
+with spelling suggestions. It also checks standard-library calls against their
+documented signatures.
+
+```nile
+fn greet(name: string) -> string:
+    return "Hello {name}"
+
+greet("Nile") # accepted
+greet(42)     # nile check reports a string/number mismatch
+```
+
+Unions accept values matching any member, `list[T]` checks each inferred item
+type, and object shapes are structural: required fields must exist and have
+compatible types. Type aliases are resolved. Generic type parameters are
+treated as `any`, and function types are compared by parameter count.
+
+There is no `none`-narrowing yet: `T?` is accepted where `T` is expected, even
+though the value could be `none`. Values from imports are treated as `any`.
+Record, enum and class checking, and following Nile-file imports into other
+files, are deferred to step B2.

@@ -33,7 +33,8 @@ Build a standalone JavaScript bundle with `nile build hello.nile`.
 - Classes with `init`, methods, inheritance, and `super`
 - Record types with defaults and optional (currently unchecked) type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
-- Optional type annotations and square-bracket generic syntax (parsed, not checked yet)
+- Gradual type checking with `nile check` and `nile run --check`
+- Optional type annotations and square-bracket generic syntax
 - Async/await and HTTP helpers
 - Nile-file imports, Node built-ins, and npm package imports
 - Standard library for text, lists, objects, math, time, JSON and files
@@ -87,6 +88,9 @@ and exhaustiveness checking are not included in 0.7.
 - [Language design](https://github.com/mbabaziblessing/nile/blob/main/docs/DESIGN.md)
 - [Roadmap](https://github.com/mbabaziblessing/nile/blob/main/docs/ROADMAP.md)
 - [Changelog](https://github.com/mbabaziblessing/nile/blob/main/CHANGELOG.md)
+
+Run `nile check hello.nile` to check a program without executing it, or use
+`nile run --check hello.nile` to check before running.
 
 ## VS Code extension
 

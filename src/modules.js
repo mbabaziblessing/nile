@@ -465,4 +465,4 @@ function compileFile(entryFile, options = {}) {
     + '});\n';
 }
 
-module.exports = { compileFile };
+module.exports = { compileFile, parseImports };
