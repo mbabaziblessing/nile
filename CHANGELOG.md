@@ -1,17 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 - 2026-12-09
+- Moved the project to the [nile-lang/nile GitHub repository](https://github.com/nile-lang/nile).
+- Added the built-in `Result[T, E]` enum with `Ok` and `Err`, postfix `?` propagation, `attempt`, and the `is_ok`, `is_err`, `unwrap`, and `unwrap_or` helpers.
+- Added Go-style `spawn` and `Task[T]`, plus `all`, `all_results`, and `race` task helpers.
 - Added list comprehensions with nested loops, multiple filters, local loop-variable scope and sequential `await`.
 - Added `to_object(pairs)` for creating objects from list comprehensions; object comprehensions are planned.
 - Added gradual type checking for comprehension element/iterable types and narrowing in filters.
-- Added Go-style `spawn` concurrency with `Task[T]` and `await` for async and ordinary functions.
-- Added `all`, `all_results`, and `race` task coordination helpers; `sleep(ms)` now returns a task.
+- Made `sleep(ms)` return a task.
 - Deferred synchronous task-start errors until await and added clear reporting for failed, unawaited tasks.
 - Added gradual checker support for `Task[T]`, spawned calls, task awaiting and task helpers.
 - Added the task example, VS Code `spawn` highlighting and snippet, and task documentation.
-- Added the built-in generic `Result[T, E]` with `Ok` and `Err` variants.
-- Added `is_ok`, `is_err`, `unwrap`, `unwrap_or`, and sync/async-capable `attempt`.
-- Added postfix `?` to unwrap `Ok` values or return the original `Err` from a function.
 - Added checker support for Result constructors, helpers, propagation and exhaustive matches.
 - Added deterministic Result examples and documentation.
 

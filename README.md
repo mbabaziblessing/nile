@@ -21,6 +21,7 @@ print("Hello, world!")
 Run it:
 
 ```sh
+nile check hello.nile
 nile run hello.nile
 ```
 
@@ -32,21 +33,16 @@ Nile supports optional annotations, gradual static checking, and Result-based
 error handling:
 
 ```nile
-fn parse_number(text: string) -> Result[number, string]:
+fn parse_age(text: string) -> Result[number, string]:
     value = num(text)
-    if value != value:
-        return Err("not a number")
+    if value < 0:
+        return Err("age cannot be negative")
     return Ok(value)
 
-fn increment(text: string) -> Result[number, string]:
-    value = parse_number(text)?
-    return Ok(value + 1)
+fn next_age(text: string) -> Result[number, string]:
+    return Ok(parse_age(text)? + 1)
 
-match increment("41"):
-    Ok(value):
-        print(value)
-    Err(message):
-        print(message)
+print(next_age("41"))
 ```
 
 Check a file without running it:
@@ -62,7 +58,7 @@ nile check hello.nile
 - Classes with `init`, methods, inheritance, and `super`
 - Record types with defaults and optional type annotations
 - Data-carrying enum variants, `match` patterns, and deep content comparison with `equals(a, b)`
-- Built-in `Result[T, E]`, `Ok`/`Err`, Result helpers, and postfix `?` error propagation
+- Built-in `Result[T, E]`, `Ok`/`Err`, `attempt` and other Result helpers, and postfix `?` error propagation
 - Go-style concurrency with `spawn`, `Task[T]`, `await`, `all`, `all_results`, and `race`
 - List comprehensions with nested loops, filters, and sequential `await`; use `to_object` for dynamic objects
 - Gradual type checking with `nile check`, `nile check --json`, and `nile run --check`
@@ -78,7 +74,20 @@ List comprehensions support nested loops, filters and sequential `await`:
 ```nile
 squares = [n * n for n in range(5)]
 even_squares = [n * n for n in range(10) if n % 2 == 0]
+names = ["Ann", "Bo"]
 lengths = to_object([[name, len(name)] for name in names])
+```
+
+Start asynchronous calls with `spawn` and collect results in input order with
+`all`:
+
+```nile
+async fn load(id: number) -> number:
+    return id
+
+tasks = [spawn load(id) for id in [1, 2, 3]]
+values = await all(tasks)
+print(values)
 ```
 
 Record and enum values display as readable text. Use `equals(a, b)` for
